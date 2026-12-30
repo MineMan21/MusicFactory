@@ -24,6 +24,26 @@ void TimingProbe::set_recording(const PackedVector2Array &p_frames) {
 	recording.assign(p_frames.ptr(), p_frames.ptr() + p_frames.size());
 }
 
+// Eight running totals let the compiler use SIMD, which is several times faster.
+static double similarity(const Vector2 *p_a, const Vector2 *p_b, int64_t p_count) {
+	float sums[8] = {};
+	int64_t i = 0;
+	for (; i + 4 <= p_count; i += 4) {
+		for (int k = 0; k < 4; k++) {
+			sums[k * 2] += p_a[i + k].x * p_b[i + k].x;
+			sums[k * 2 + 1] += p_a[i + k].y * p_b[i + k].y;
+		}
+	}
+	double total = 0.0;
+	for (float sum : sums) {
+		total += sum;
+	}
+	for (; i < p_count; i++) {
+		total += p_a[i].dot(p_b[i]);
+	}
+	return total;
+}
+
 Vector2 TimingProbe::find(const PackedVector2Array &p_sound, int64_t p_from, int64_t p_to) const {
 	const int64_t length = MIN(MATCH_FRAMES, (int64_t)p_sound.size());
 	const int64_t first = MAX((int64_t)0, p_from);
@@ -40,10 +60,7 @@ Vector2 TimingProbe::find(const PackedVector2Array &p_sound, int64_t p_from, int
 	double best = -1.0;
 	int64_t best_at = 0;
 	for (int64_t at = 0; at <= last - first; at++) {
-		double sum = 0.0;
-		for (int64_t i = 0; i < length; i++) {
-			sum += heard[at + i].dot(sound[i]);
-		}
+		const double sum = similarity(&heard[at], sound.data(), length);
 		if (sum > best) {
 			best = sum;
 			best_at = at;

@@ -9,6 +9,7 @@ extends Control
 ##                      only=mixer/harp  run only cases containing this text
 ##                      save=DIR         keep the recordings as WAV files
 
+const RESULTS_FILE := "res://timing-results.txt"
 const STEPS := 32
 const CHORD_EVERY := 8
 const LEAD_IN_STEPS := 8
@@ -38,6 +39,8 @@ var recording := PackedVector2Array()
 var recording_on := false
 var rng := RandomNumberGenerator.new()
 var failed := false
+var cases_run := 0
+var log_text := ""
 
 @onready var output: RichTextLabel = $Output
 
@@ -66,8 +69,12 @@ func _ready() -> void:
 	_say("Error = how far each note is from its place in the beat, in ms.")
 	_say("%-20s %6s %8s %8s %8s  %s" % ["case", "notes", "average", "worst", "chord", "result"])
 	await get_tree().create_timer(0.5).timeout
+	var only: String = options.get("only", "")
 	for case in CASES:
-		if case.contains(options.get("only", "")):
+		# "text".contains("") is false in Godot, so check for no filter first.
+		if only.is_empty() or case.contains(only):
+			cases_run += 1
+			_say_status("Playing %s..." % case)
 			await _run_case(case)
 	_finish()
 
@@ -274,8 +281,13 @@ func _save(path: String) -> void:
 	_to_wav(recording).save_to_wav(path)
 
 
+func _say_status(text: String) -> void:
+	get_window().title = text
+
+
 func _say(text: String) -> void:
 	print(text)
+	log_text += text + "\n"
 	output.append_text(text + "\n")
 
 
@@ -284,7 +296,16 @@ func _finish() -> void:
 		for kind: String in sounds:
 			for i in 4:
 				_to_wav(sounds[kind][i]).save_to_wav(options["save"].path_join("sound_%s_%d.wav" % [kind, i]))
+	if cases_run == 0:
+		failed = true
+		_say("No cases ran, so nothing was tested.")
 	_say("FAILED" if failed else "Finished: every mixer case met the %.0f ms target." % TARGET_MS)
+	_say_status("Timing test finished")
+	var file := FileAccess.open(RESULTS_FILE, FileAccess.WRITE)
+	if file:
+		file.store_string("%s, Godot %s\n%s" % [OS.get_name(), Engine.get_version_info().string, log_text])
+		file.close()
+		_say("Results saved to " + ProjectSettings.globalize_path(RESULTS_FILE))
 	if options.has("quit"):
 		engine.shut_down()
 		await get_tree().create_timer(0.3).timeout

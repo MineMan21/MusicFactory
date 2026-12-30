@@ -13,7 +13,8 @@ You need [Godot 4.8](https://godotengine.org/download) (the standard version, no
 2. Press **F5**.
 
 For now that runs the audio timing test. It takes about a minute, makes a lot of
-beeps and harp notes, and shows a table. Every `mixer` row should say **ok**. The
+beeps and harp notes, and adds a row to a table after each case. The table is also
+saved as `timing-results.txt` in this folder. Every `mixer` row should say **ok**. The
 `godot` rows are expected to say **OVER 5 ms**: they show why we made our own mixer.
 
 From a terminal, run the import once first:
