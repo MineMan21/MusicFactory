@@ -1,0 +1,11 @@
+config_version=5
+
+[application]
+
+config/name="Murmurs"
+run/main_scene="res://tests/timing/timing_test.tscn"
+config/features=PackedStringArray("4.8", "Forward Plus")
+
+[debug]
+
+gdscript/warnings/integer_division=0
