@@ -1,0 +1,8 @@
+.godot/
+native/godot-cpp/
+native/build/
+.sconsign.dblite
+__pycache__/
+/recordings/
+*.o
+*.os
