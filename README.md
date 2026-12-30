@@ -3,7 +3,7 @@
 A first-person factory game where the factory makes music. The full design is in
 `murmurs-claude-code-prompt.md`.
 
-**Status:** Milestone 1 (metronome and audio test). There's nothing to play yet.
+**Status:** Milestone 2, part 1 of 3 (walk and build). Instruments come next.
 
 ## Running it
 
@@ -12,10 +12,28 @@ You need [Godot 4.8](https://godotengine.org/download) (the standard version, no
 1. In Godot's project list, choose **Import** and pick this folder's `project.godot`.
 2. Press **F5**.
 
-For now that runs the audio timing test. It takes about a minute, makes a lot of
-beeps and harp notes, and adds a row to a table after each case. The table is also
+To get a newer version later, close Godot, run `git pull` in this folder, and open it again.
+
+### Things to try
+
+Press **2** for the build tool, and use the **mouse wheel** to choose what to build.
+
+1. Place a **vacuum** beside the nest. It turns to face the nest by itself.
+2. Place a **test bin** a little way off.
+3. Choose **pipe**, click the green dot on the vacuum, then the one on the bin.
+4. Add a **junction** to split one pipe into two, or join two into one.
+
+Hold **Ctrl** to snap to the grid, press **R** to turn, and **X** to remove. All the
+keys are listed on screen (**F1** hides them).
+
+### Audio timing test
+
+Open `tests/timing/timing_test.tscn` and press **F6**. It takes about a minute, makes a
+lot of beeps and harp notes, and adds a row to a table after each case. The table is also
 saved as `timing-results.txt` in this folder. Every `mixer` row should say **ok**. The
 `godot` rows are expected to say **OVER 5 ms**: they show why we made our own mixer.
+
+### Automated tests
 
 From a terminal, run the import once first:
 
@@ -24,11 +42,13 @@ godot --headless --path . --import
 ```
 
 ```bash
-godot --path . -- quit
+godot --headless --path . -s res://tests/unit/run_tests.gd
 ```
 
+This one opens a window and plays the game by itself:
+
 ```bash
-godot --headless --path . -s res://tests/unit/run_tests.gd
+godot --path . res://tests/play/play_test.tscn
 ```
 
 ## Where things are
@@ -37,8 +57,12 @@ godot --headless --path . -s res://tests/unit/run_tests.gd
 |---|---|
 | `data/` | Numbers to tune, such as the tempo |
 | `sim/` | Game rules, with no graphics or sound code |
+| `game/` | What you see and control: player, building, drawing, screen |
+| `net/` | Sends players' actions to the host |
 | `audio/` | Schedules notes and plays them |
 | `native/`, `bin/` | The C++ add-on: its source, and the built files for Linux and Windows |
+| `assets/textures/` | One `albedo.png` per model. Replace it to change the look |
+| `tools/models/` | Makes the placeholder models with Blender |
 | `assets/sounds/` | The placeholder soundfont and its licence |
 | `tests/` | Automated tests and the timing test |
 | `docs/audio-timing.md` | How the audio works, and the measurements |

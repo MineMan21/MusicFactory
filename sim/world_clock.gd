@@ -31,6 +31,10 @@ func frames_per_step() -> float:
 	return 60.0 * mix_rate / (bpm * steps_per_beat)
 
 
+func seconds_per_step() -> float:
+	return 60.0 / (bpm * steps_per_beat)
+
+
 ## The audio frame a step starts on, to the nearest frame.
 func frame_at_step(step: int) -> int:
 	return anchor_frame + roundi((step - anchor_step) * frames_per_step())

@@ -137,3 +137,174 @@ func test_soundfont() -> void:
 		loud = maxf(loud, absf(held[i].x))
 	check(loud > 0.02, "held notes sustain")
 	check(absf(held[held.size() - 1].x) < 0.01, "notes end quietly")
+
+
+func _world() -> World:
+	var world := World.new(WorldClock.new(44100))
+	world.load_map()
+	world.add_player(1)
+	return world
+
+
+func _put_building(world: World, kind: String, pos: Vector3, yaw := 0.0) -> int:
+	var result := world.apply(1, {"type": "place", "kind": kind, "pos": pos, "yaw": yaw})
+	check(result.ok, "place %s: %s" % [kind, result.error])
+	return result.id
+
+
+func _pipe(world: World, from: int, from_port: int, to: int, to_port: int) -> int:
+	var result := world.apply(1, {"type": "connect", "from": [from, from_port], "to": [to, to_port]})
+	check(result.ok, "connect: " + result.error)
+	return result.id
+
+
+func _count_all(world: World) -> int:
+	var total := 0
+	for building: Building in world.buildings.values():
+		total += building.store.size()
+		if building is Nest:
+			total += building.count + building.hand_only
+	for pipe: Pipe in world.pipes.values():
+		total += pipe.looks.size()
+	for looks: Array in world.carried.values():
+		total += looks.size()
+	return total
+
+
+func _run(world: World, bars: int) -> void:
+	for i in bars * 16:
+		world.tick()
+
+
+func test_placement_rules() -> void:
+	var world := _world()
+	var place := func(kind: String, pos: Vector3, yaw := 0.0) -> bool:
+		return world.placement_error(kind, pos, yaw).is_empty()
+	check(not place.call("vacuum", Vector3(20, 0, 0)), "vacuum needs a nest")
+	check(place.call("vacuum", Vector3(0, 0, 3)), "vacuum beside a nest")
+	check(not place.call("vacuum", Vector3(0, 0, 2)), "no overlapping")
+	check(not place.call("nest", Vector3(20, 0, 0)), "nests can't be built")
+	_put_building(world, "bin", Vector3(10, 0, 10))
+	check(place.call("bin", Vector3(12, 0, 10)), "side by side is fine")
+	check(not place.call("bin", Vector3(12, 0, 10), PI / 4), "turned corners collide")
+	check(not world.apply(9, {"type": "grab", "id": 1}).ok, "unknown player refused")
+	check(not world.apply(1, {"type": "nonsense"}).ok, "unknown action refused")
+
+
+func test_pipe_rules() -> void:
+	var world := _world()
+	var vacuum := _put_building(world, "vacuum", Vector3(0, 0, 3))
+	var bin := _put_building(world, "bin", Vector3(0, 0, 12))
+	var other := _put_building(world, "bin", Vector3(6, 0, 12))
+	check(world.plan_pipe([bin, 0], [other, 0]).error != "", "entrance to entrance refused")
+	check(world.plan_pipe([vacuum, 0], [vacuum, 0]).error != "", "pipe to itself refused")
+	check(world.plan_pipe([vacuum, 7], [bin, 0]).error != "", "bad port refused")
+	var pipe := _pipe(world, bin, 0, vacuum, 0)
+	check(world.pipes[pipe].from[0] == vacuum, "pipes flow the right way whichever end is clicked first")
+	check(world.plan_pipe([vacuum, 0], [other, 0]).error != "", "one pipe per port")
+
+
+func test_pipe_capacity_and_backing_up() -> void:
+	var world := _world()
+	var a := _put_building(world, "junction", Vector3(10, 0, 0))
+	var b := _put_building(world, "bin", Vector3(10, 0, 20))
+	var pipe: Pipe = world.pipes[_pipe(world, a, 0, b, 0)]
+	world.buildings[b].buffer = 200
+	var top := 0
+	var ordered := true
+	for i in 16 * 40:
+		while world.buildings[a].store.size() < 8:
+			world.buildings[a].store.append(0)
+		world.tick()
+		top = maxi(top, pipe.meter.per_bar())
+		for k in range(1, pipe.places.size()):
+			ordered = ordered and pipe.places[k - 1] - pipe.places[k] >= pipe.spacing - 0.001
+			ordered = ordered and pipe.places[k] >= pipe.last_places[k] - 0.001
+	check(top == 40, "a full pipe carries its capacity of 40 per bar, got %d" % top)
+	check(ordered, "nobody overlaps or goes backwards")
+	check(world.buildings[b].store.size() == 200 and pipe.is_backed_up(), "a full end backs the pipe up")
+	var most := int(pipe.path.length / pipe.spacing) + 1
+	check(pipe.looks.size() <= most and pipe.looks.size() >= most - 1, "the pipe is packed, not overfilled")
+
+
+func test_junction_splits_and_joins_evenly() -> void:
+	var world := _world()
+	var source := _put_building(world, "vacuum", Vector3(0, 0, 3))
+	var split := _put_building(world, "junction", Vector3(0, 0, 8))
+	var left := _put_building(world, "bin", Vector3(-6, 0, 14))
+	var right := _put_building(world, "bin", Vector3(6, 0, 14))
+	_pipe(world, source, 0, split, 2)
+	_pipe(world, split, 3, left, 0)
+	_pipe(world, split, 1, right, 0)
+	_run(world, 14)
+	var l: int = world.buildings[left].store.size()
+	var r: int = world.buildings[right].store.size()
+	check(l > 100 and absi(l - r) <= 3, "split evenly: %d and %d" % [l, r])
+	var vacuum: Vacuum = world.buildings[source]
+	check(vacuum.imports.per_bar() == 32 and vacuum.exports.per_bar() == 32, "vacuum runs at its rate")
+
+	world = _world()
+	var a := _put_building(world, "junction", Vector3(10, 0, 0))
+	var b := _put_building(world, "junction", Vector3(20, 0, 0))
+	var join := _put_building(world, "junction", Vector3(15, 0, 8))
+	var end := _put_building(world, "bin", Vector3(15, 0, 16))
+	var from_a: Pipe = world.pipes[_pipe(world, a, 0, join, 3)]
+	var from_b: Pipe = world.pipes[_pipe(world, b, 0, join, 1)]
+	_pipe(world, join, 0, end, 0)
+	for i in 16 * 7:
+		for id: int in [a, b]:
+			while world.buildings[id].store.size() < 8:
+				world.buildings[id].store.append(0)
+		world.tick()
+	check(absi(from_a.meter.per_bar() - from_b.meter.per_bar()) <= 1 and from_a.meter.per_bar() >= 19,
+		"joined pipes share fairly: %d and %d" % [from_a.meter.per_bar(), from_b.meter.per_bar()])
+
+
+func test_no_murmurs_lost_or_duplicated() -> void:
+	var world := _world()
+	var random := RandomNumberGenerator.new()
+	random.seed = 5
+	var total := _count_all(world)
+	var ok := true
+	var placed := 0
+	for i in 3000:
+		var ids: Array = world.buildings.keys() + world.pipes.keys()
+		var id: int = ids[random.randi() % ids.size()]
+		var spot := Vector3(random.randf_range(-12, 12), 0, random.randf_range(-12, 12))
+		var command: Dictionary = [
+			{"type": "place", "kind": ["vacuum", "junction", "bin"][random.randi() % 3], "pos": spot, "yaw": random.randf() * TAU},
+			{"type": "connect", "from": [id, random.randi() % 4], "to": [ids[random.randi() % ids.size()], random.randi() % 4]},
+			{"type": "connect", "from": [id, 0], "to": [ids[random.randi() % ids.size()], 0]},
+			{"type": "remove", "id": id if random.randf() < 0.2 else -1},
+			{"type": "grab", "id": id},
+			{"type": "put", "id": id},
+		][random.randi() % 6]
+		placed += int(world.apply(1, command).ok)
+		world.tick()
+		if _count_all(world) != total:
+			ok = false
+			break
+	check(ok and placed > 300, "count never changes through %d random actions" % placed)
+
+
+func test_nest_fallback() -> void:
+	var world := _world()
+	var nest: Nest = world.buildings.values()[0]
+	_run(world, 40)
+	check(nest.hand_only == 0, "no respawn while the nest has some")
+	for i in 3:
+		world.apply(1, {"type": "grab", "id": nest.id})
+	nest.count = 0
+	_run(world, 40)
+	check(nest.hand_only == 0, "no respawn while a player carries enough")
+	world.carried[1] = [100, 100, 100]
+	_run(world, 4)
+	check(nest.hand_only == 1, "comes back slowly, and colorful ones don't count")
+	_put_building(world, "vacuum", Vector3(0, 0, 3))
+	_run(world, 40)
+	check(nest.hand_only == 4 and nest.count == 0, "stops at 4, and vacuums leave them alone")
+	world.carried[1].clear()
+	for i in 2:
+		world.apply(1, {"type": "grab", "id": nest.id})
+	_run(world, 40)
+	check(world.carried[1].size() == 2 and nest.hand_only == 2, "stops once the player has enough")
