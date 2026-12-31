@@ -18,6 +18,7 @@ var buildings: Dictionary[int, Building] = {}
 var pipes: Dictionary[int, Pipe] = {}
 ## Murmurs each player carries, by player id.
 var carried: Dictionary[int, Array] = {}
+var inventories: Dictionary[int, Inventory] = {}
 var rng := RandomNumberGenerator.new()
 var _next_id: int = 1
 
@@ -34,6 +35,7 @@ func load_map() -> void:
 
 func add_player(player: int) -> void:
 	carried[player] = []
+	inventories[player] = Inventory.new()
 
 
 func tick() -> void:
@@ -72,14 +74,25 @@ func random_color() -> int:
 func apply(player: int, command: Dictionary) -> Dictionary:
 	if not carried.has(player):
 		return _fail("Unknown player")
+	var result := _carry_out(player, command)
+	var greys: int = carried[player].filter(is_grey).size()
+	inventories[player].show_stack("greys", greys > 0)
+	inventories[player].show_stack("colorfuls", carried[player].size() > greys)
+	return result
+
+
+func _carry_out(player: int, command: Dictionary) -> Dictionary:
 	match command.get("type"):
 		"place": return _place(command.kind, command.pos, command.yaw)
 		"connect": return _connect(command.from, command.to)
 		"remove": return _remove(player, command.id)
 		"grab": return _grab(player, command.id)
 		"put": return _put(player, command.id)
-		"set_note": return _set_note(command.id, command.note)
-		"set_pattern": return _set_pattern(command.id, command.pattern, command.steps, command.bars, command.get("play_when_empty", false))
+		"set_note": return _set_note(player, command.id, command.note)
+		"set_pattern": return _set_pattern(player, command.id, command.pattern, command.steps, command.bars, command.get("play_when_empty", false))
+		"open_editor": return _open_editor(player, command.id)
+		"close_editor": return _close_editor(player, command.id)
+		"move_item": return _done() if inventories[player].swap(command.from, command.to) else _fail("No such slot")
 		"debug_set_nests":
 			for building: Building in buildings.values():
 				if building is Nest:
@@ -200,20 +213,22 @@ func _remove_pipe(player: int, pipe: Pipe) -> void:
 
 
 ## Edits are heard from the next bar whose notes aren't decided yet.
-func _set_note(id: int, note: int) -> Dictionary:
-	var machine := buildings.get(id) as Machine
-	if not machine:
-		return _fail("That isn't an instrument")
+func _set_note(player: int, id: int, note: int) -> Dictionary:
+	var error := _editing_error(player, id)
+	if error:
+		return _fail(error)
+	var machine: Machine = buildings[id]
 	if note < 0 or note >= 12:
 		return _fail("No such note")
 	machine.note = note
 	return _done()
 
 
-func _set_pattern(id: int, index: int, steps: PackedInt32Array, bars: int, play_when_empty: bool) -> Dictionary:
-	var machine := buildings.get(id) as Machine
-	if not machine:
-		return _fail("That isn't an instrument")
+func _set_pattern(player: int, id: int, index: int, steps: PackedInt32Array, bars: int, play_when_empty: bool) -> Dictionary:
+	var error := _editing_error(player, id)
+	if error:
+		return _fail(error)
+	var machine: Machine = buildings[id]
 	if index < 0 or index >= machine.patterns.size() or steps.size() != machine.patterns[index].steps.size():
 		return _fail("No such pattern")
 	if bars < 1 or bars > 999 or Array(steps).any(func(length: int) -> bool: return length < 0 or length > steps.size()):
@@ -223,6 +238,31 @@ func _set_pattern(id: int, index: int, steps: PackedInt32Array, bars: int, play_
 	machine.patterns[index].play_when_empty = play_when_empty
 	machine.patterns_changed(clock)
 	return _done()
+
+
+## Only one player edits a machine at a time.
+func _open_editor(player: int, id: int) -> Dictionary:
+	var error := _editing_error(player, id)
+	if error:
+		return _fail(error)
+	buildings[id].editor = player
+	return _done()
+
+
+func _close_editor(player: int, id: int) -> Dictionary:
+	var machine := buildings.get(id) as Machine
+	if machine and machine.editor == player:
+		machine.editor = 0
+	return _done()
+
+
+func _editing_error(player: int, id: int) -> String:
+	var machine := buildings.get(id) as Machine
+	if not machine:
+		return "That isn't an instrument"
+	if machine.editor and machine.editor != player:
+		return "Someone else is editing this"
+	return ""
 
 
 func _grab(player: int, id: int) -> Dictionary:
@@ -245,12 +285,11 @@ func _put(player: int, id: int) -> Dictionary:
 	if not buildings.has(id):
 		return _fail("Nothing to put it in")
 	var building := buildings[id]
-	var look: int = carried[player][-1]
-	if not building.can_accept(self, look):
-		return _fail("It won't fit in there")
-	carried[player].pop_back()
-	building.accept(self, look)
-	return _done()
+	for i in range(carried[player].size() - 1, -1, -1):
+		if building.can_accept(self, carried[player][i]):
+			building.accept(self, carried[player].pop_at(i))
+			return _done()
+	return _fail("It won't fit in there")
 
 
 # Fallback, so nobody gets stuck

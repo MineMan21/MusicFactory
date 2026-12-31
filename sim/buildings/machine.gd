@@ -19,6 +19,13 @@ var patterns: Array[Pattern] = []
 var live_note: int = 0
 var live_patterns: Array[Pattern] = []
 
+## Name of the set it belongs to, for editing several together later.
+var group := ""
+## Player who has its sequencer open, or 0.
+var editor: int = 0
+var imports: RateMeter
+var exports: RateMeter
+
 ## On their way along the supply line: {look, start, end, from, to}
 var incoming: Array[Dictionary] = []
 ## About to play: {look, next_look, step}
@@ -39,6 +46,8 @@ var last_skipped: int = -1000
 func setup(clock: WorldClock) -> void:
 	for i in int(Tuning.value("sequence", "patterns")):
 		patterns.append(Pattern.new(Tuning.value("sequence", "bars") * clock.steps_per_bar(), Tuning.value("sequence", "default_change_bars")))
+	imports = RateMeter.new(clock.steps_per_bar())
+	exports = RateMeter.new(clock.steps_per_bar())
 	patterns_changed(clock)
 	_go_live()
 
@@ -83,8 +92,11 @@ func pull(world: World) -> void:
 
 func tick(world: World) -> void:
 	var step := world.step
+	imports.next_step()
+	exports.next_step()
 	while not incoming.is_empty() and incoming[0].end <= step:
 		store.append(incoming.pop_front().look)
+		imports.add()
 	while not playing.is_empty() and playing[0].step <= step:
 		var used: Dictionary = playing.pop_front()
 		last_hit = used.step
@@ -151,7 +163,9 @@ func _send_out(world: World) -> void:
 			continue
 		var pipe: Pipe = world.pipes.get(item.exit)
 		if pipe:
-			if not pipe.insert(item.look):
+			if pipe.insert(item.look):
+				exports.add()
+			else:
 				left.append(item)
 			continue
 		# No way out yet, or it was removed: head for one if the row has any.

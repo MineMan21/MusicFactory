@@ -3,7 +3,7 @@
 A first-person factory game where the factory makes music. The full design is in
 `murmurs-claude-code-prompt.md`.
 
-**Status:** Milestone 2, part 2 of 3 (make music). The scanner comes next.
+**Status:** Milestone 2, part 3 of 3 (the scanner). The vat, Milestone 3, comes next.
 
 ## Running it
 
@@ -24,8 +24,14 @@ Press **2** for the build tool, and use the **mouse wheel** to choose what to bu
 3. Place a **test bin** a little way off.
 4. Choose **pipe** and connect the vacuum to a green ring at the end of the row, and a
    pink ring to the bin.
-5. Press **1** for hands and point at a machine. The **mouse wheel** changes its note and
-   **T** changes its rhythm. (These are temporary, until the scanner exists.)
+5. Press **1** for the scanner and look at a machine to read it. Hold **Q** to edit:
+   click its note, then click or drag on the steps. Let go of Q when you're done.
+
+The **A** button flips between the machine's two patterns, and "Change in 4 Bars" says
+how long the one on screen plays. **C** and **V** copy one machine's settings to another.
+
+Hold **Tab** for the inventory, and drag items to move them. An empty hotbar slot means
+bare hands. Icons are in `assets/icons/`, and you can replace them.
 
 Hold **Ctrl** to snap to the grid, press **R** to turn, and **X** to remove. All the
 keys are listed on screen (**F1** hides them).

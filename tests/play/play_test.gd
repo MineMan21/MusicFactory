@@ -77,8 +77,8 @@ func _play() -> void:
 	await get_tree().create_timer(7.0).timeout
 	RenderingServer.render_loop_enabled = true
 	check(world.buildings[bin].store.size() > 20, "bin is filling: %d" % world.buildings[bin].store.size())
-	_key(KEY_1, true)
-	_key(KEY_1, false)
+	_key(KEY_3, true)
+	_key(KEY_3, false)
 	_stand(Vector3(4.5, 0, 6.5), Vector3(0, 0.7, 6.5))
 	await _frames(3)
 	await _shot("5_flowing")
@@ -125,7 +125,7 @@ func _stand(at: Vector3, looking_at: Vector3) -> void:
 	game.player.velocity = Vector3.ZERO
 	var way := looking_at - (at + Vector3.UP * 1.6)
 	game.player.rotation.y = atan2(-way.x, -way.z)
-	game.player.camera.rotation.x = atan2(way.y, Vector2(way.x, way.z).length())
+	game.player.pitch = atan2(way.y, Vector2(way.x, way.z).length())
 
 
 func _key(code: Key, pressed: bool) -> void:

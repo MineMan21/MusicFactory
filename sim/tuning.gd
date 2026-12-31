@@ -17,6 +17,14 @@ static func building_kinds() -> PackedStringArray:
 	return _file("buildings").get_sections()
 
 
+static func item(id: String, key: String) -> Variant:
+	return _file("items").get_value(id, key)
+
+
+static func item_name(id: String) -> String:
+	return item(id, "name").format({"creatures": creatures()})
+
+
 static func map(key: String) -> Variant:
 	return _file("map").get_value("map", key)
 

@@ -10,6 +10,12 @@ const REACH := 14.0
 const LOOK_SPEED := 0.0022
 
 var camera := Camera3D.new()
+var pitch := 0.0
+## True while a menu or the sequencer has the mouse.
+var busy := false
+## Where the mouse is while busy, from -1 to 1. The view leans a little that way.
+var lean := Vector2.ZERO
+var _lean := Vector2.ZERO
 
 
 func _init() -> void:
@@ -29,18 +35,23 @@ func _init() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		rotation.y -= event.relative.x * LOOK_SPEED
-		camera.rotation.x = clampf(camera.rotation.x - event.relative.y * LOOK_SPEED, -1.5, 1.5)
+		pitch = clampf(pitch - event.relative.y * LOOK_SPEED, -1.5, 1.5)
+
+
+func _process(delta: float) -> void:
+	_lean = _lean.lerp(lean if busy else Vector2.ZERO, minf(delta * 10.0, 1.0))
+	camera.rotation = Vector3(pitch - _lean.y * 0.02, -_lean.x * 0.035, 0)
 
 
 func _physics_process(delta: float) -> void:
-	var keys := Input.get_vector("left", "right", "forward", "back")
+	var keys := Vector2.ZERO if busy else Input.get_vector("left", "right", "forward", "back")
 	var speed := RUN if Input.is_action_pressed("sprint") else WALK
 	var wanted := (basis * Vector3(keys.x, 0, keys.y)) * speed
 	var grip := 60.0 if is_on_floor() else 15.0
 	velocity.x = move_toward(velocity.x, wanted.x, grip * delta)
 	velocity.z = move_toward(velocity.z, wanted.z, grip * delta)
 	velocity.y -= GRAVITY * delta
-	if is_on_floor() and Input.is_action_pressed("jump"):
+	if is_on_floor() and not busy and Input.is_action_pressed("jump"):
 		velocity.y = JUMP
 	move_and_slide()
 	var half: float = Tuning.map("half_size")

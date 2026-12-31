@@ -17,8 +17,13 @@ var slot := 0
 
 var _ground := ShaderMaterial.new()
 var _repeat := 0.0
-## TEMPORARY, until the scanner: which test rhythm each machine has.
-var _rhythms := {}
+var held_item := HeldItem.new()
+## Machine whose sequencer is open for editing, or 0.
+var editing := 0
+## The host said no, so don't ask again until the key is let go.
+var _edit_refused := false
+## Copied settings: {"note", "patterns"}, or empty.
+var _copied := {}
 
 
 func _ready() -> void:
@@ -40,9 +45,12 @@ func _ready() -> void:
 	view.start(world)
 	player.position = Tuning.map("player_start")
 	add_child(player)
+	player.camera.add_child(held_item)
 	tool.session = session
 	tool.player = player
 	add_child(tool)
+	hud.start(session)
+	hud.scanner.note_picked.connect(music.preview)
 	add_child(hud)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_report_sound_problems()
@@ -58,18 +66,32 @@ func _process(delta: float) -> void:
 	view.refresh(now, clampf(now - world.step, 0.0, 1.0))
 
 	var looking_at := player.look_at_world()
-	tool.active = slot == 1
+	var target: int = looking_at.get("id", 0)
+	_update_menus(target)
+	var held := held_id()
+	held_item.hold(held)
+	held_item.refresh(delta, now / clock.steps_per_beat)
+	tool.active = held == "build_tool" and not hud.inventory.visible
 	tool.refresh(looking_at)
-	_hold_actions(delta, looking_at)
+	if not player.busy:
+		_hold_actions(delta, looking_at)
+	_show_scan(editing if editing else target, held == "scanner" and not hud.inventory.visible, now)
 	var grid := 1.0 if tool.active and Input.is_action_pressed("snap") else 0.0
 	_ground.set_shader_parameter("grid_strength", grid)
-	hud.refresh(slot, tool, session.carried().size(), _prompt(looking_at), "%d FPS\n%d %s drawn\nBar %d\n%d sounds playing\n%d notes dropped" % [
-		
+	var greys: int = session.carried().filter(world.is_grey).size()
+	hud.refresh(session.inventory().slots, {"greys": greys, "colorfuls": session.carried().size() - greys}, slot, tool, _prompt(looking_at), "%d FPS\n%d %s drawn\nBar %d\n%d sounds playing\n%d notes dropped" % [
 		Engine.get_frames_per_second(), view.murmurs.multimesh.visible_instance_count, Tuning.creatures(), clock.bar_of_step(world.step) + 1,
 		engine.mixer.get_active_voices(), music.dropped])
 
 
+## The item in hand, or "" for bare hands.
+func held_id() -> String:
+	return session.inventory().slots[slot]
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if player.busy:
+		return
 	if event.is_action_pressed("ui_cancel"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseButton and event.pressed:
@@ -83,21 +105,19 @@ func _unhandled_input(event: InputEvent) -> void:
 				MOUSE_BUTTON_WHEEL_UP: tool.choose(-1)
 				MOUSE_BUTTON_WHEEL_DOWN: tool.choose(1)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			_change_note(1)
+			slot = posmod(slot - 1, Inventory.HOTBAR)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			_change_note(-1)
-	elif event.is_action_pressed("slot_1"):
-		slot = 0
-	elif event.is_action_pressed("slot_2"):
-		slot = 1
+			slot = posmod(slot + 1, Inventory.HOTBAR)
 	elif event.is_action_pressed("rotate") and tool.active:
 		tool.rotate_ghost()
 	elif event.is_action_pressed("remove") and tool.active:
 		var id: int = player.look_at_world().get("id", 0)
 		if id:
 			session.request({"type": "remove", "id": id})
-	elif event.is_action_pressed("test_rhythm") and not tool.active:
-		_next_rhythm()
+	elif event.is_action_pressed("copy") and held_id() == "scanner":
+		_copy()
+	elif event.is_action_pressed("paste") and held_id() == "scanner":
+		_paste()
 	elif event.is_action_pressed("reload_sounds"):
 		music.bank.reload(engine.mix_rate)
 		hud.say("Sounds reloaded")
@@ -112,34 +132,70 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("debug_empty"):
 		session.request({"type": "debug_set_nests", "count": 0})
 		hud.say("Nests emptied (testing)")
+	else:
+		for i in Inventory.HOTBAR:
+			if event.is_action_pressed("slot_%d" % (i + 1)):
+				slot = i
 
 
-# TEMPORARY controls, until the scanner can edit machines properly.
+## Tab holds the inventory open, and Q holds the sequencer open. Letting go gives
+## control straight back.
+func _update_menus(target: int) -> void:
+	var want_inventory := Input.is_action_pressed("inventory") and not editing
+	if want_inventory != hud.inventory.visible:
+		hud.inventory.open(want_inventory)
+	var want_edit := Input.is_action_pressed("edit") and held_id() == "scanner" and not want_inventory
+	if not Input.is_action_pressed("edit"):
+		_edit_refused = false
+	if editing and (not want_edit or not world.buildings.has(editing)):
+		session.request({"type": "close_editor", "id": editing})
+		editing = 0
+	elif want_edit and not editing and not _edit_refused and world.buildings.get(target) is Machine:
+		session.request({"type": "open_editor", "id": target})
+	var busy := hud.inventory.visible or editing != 0
+	if busy != player.busy:
+		player.busy = busy
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if busy else Input.MOUSE_MODE_CAPTURED
+	if editing:
+		var middle := get_viewport().get_visible_rect().size / 2.0
+		player.lean = ((get_viewport().get_mouse_position() - middle) / middle).clampf(-1.0, 1.0)
+	else:
+		player.lean = Vector2.ZERO
 
-func _machine_looked_at() -> Machine:
-	return world.buildings.get(player.look_at_world().get("id", 0)) as Machine
+
+func _show_scan(id: int, scanning: bool, now: float) -> void:
+	var machines: Array[int] = []
+	var text := ""
+	if scanning:
+		if world.buildings.get(id) is Machine:
+			machines.append(id)
+		else:
+			text = view.scan(id)
+	hud.scanner.refresh(machines, text, editing != 0, now)
 
 
-func _change_note(change: int) -> void:
-	var machine := _machine_looked_at()
+## PART 3 DEFAULT: the scanner can copy one machine's settings to another.
+func _copy() -> void:
+	var machine := world.buildings.get(player.look_at_world().get("id", 0)) as Machine
 	if machine:
-		session.request({"type": "set_note", "id": machine.id, "note": posmod(machine.note + change, 12)})
+		_copied = {"note": machine.note, "patterns": machine.patterns.map(func(p: Pattern) -> Pattern: return p.copy())}
+		hud.say("Copied")
+		held_item.rattle()
 
 
-func _next_rhythm() -> void:
-	var machine := _machine_looked_at()
+func _paste() -> void:
+	var machine := world.buildings.get(player.look_at_world().get("id", 0)) as Machine
 	if not machine:
 		return
-	var list: Array = Tuning.value("test_rhythms", "list")
-	_rhythms[machine.id] = (_rhythms.get(machine.id, 0) + 1) % list.size()
-	var rhythm: Dictionary = list[_rhythms[machine.id]]
-	for i in 2:
-		var text: String = rhythm.get("ab"[i], ".")
-		var steps := PackedInt32Array()
-		for k in machine.patterns[i].steps.size():
-			steps.append(int(text[k % text.length()] == "x"))
-		session.request({"type": "set_pattern", "id": machine.id, "pattern": i, "steps": steps, "bars": rhythm.get("bars", [4, 4])[i]})
-	hud.say(rhythm.name)
+	if _copied.is_empty():
+		hud.say("Copy a machine first, with C")
+		return
+	session.request({"type": "set_note", "id": machine.id, "note": _copied.note})
+	for i in _copied.patterns.size():
+		var pattern: Pattern = _copied.patterns[i]
+		session.request({"type": "set_pattern", "id": machine.id, "pattern": i, "steps": pattern.steps, "bars": pattern.bars, "play_when_empty": pattern.play_when_empty})
+	hud.say("Pasted")
+	held_item.rattle()
 
 
 func _report_sound_problems() -> void:
@@ -174,17 +230,22 @@ func _prompt(looking_at: Dictionary) -> String:
 	if tool.active and tool.problem:
 		return tool.problem
 	var id: int = looking_at.get("id", 0)
-	var text := view.describe(id)
+	# The scanner's panel already says what this is.
+	var text := "" if held_id() == "scanner" else view.describe(id)
 	if id and world.buildings.get(id) is Nest:
 		text += "\nE  grab a %s" % Tuning.creatures(1)
-	elif id and world.buildings.get(id) is Machine and not tool.active:
-		text += "\nWheel  note      T  rhythm"
 	elif id and tool.active:
 		text += "\nX  remove"
 	return text
 
 
-func _on_answered(_command: Dictionary, result: Dictionary) -> void:
+func _on_answered(command: Dictionary, result: Dictionary) -> void:
+	if command.type == "open_editor":
+		if result.ok:
+			editing = command.id
+			held_item.rattle()
+		else:
+			_edit_refused = true
 	if not result.ok:
 		hud.say(result.error)
 

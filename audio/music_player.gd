@@ -38,6 +38,12 @@ func listen_from(ears: Transform3D) -> void:
 			_place(id, ears)
 
 
+## Plays a note straight away, off the beat, so an edit can be heard.
+func preview(machine: Machine, note: int) -> void:
+	var gain := bank.volume(machine.kind) * 0.7
+	engine.mixer.schedule(bank.sample(machine.kind, machine.midi_note(note), world.clock.seconds_per_step()), engine.frames_mixed() + 1024, gain, gain, _slots.get(machine.id, -1))
+
+
 func _place(id: int, ears: Transform3D) -> void:
 	if not _slots.has(id):
 		if _free_slots.is_empty():

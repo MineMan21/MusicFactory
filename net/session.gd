@@ -24,5 +24,9 @@ func request(command: Dictionary) -> void:
 	answered.emit(command, world.apply(local_player, command))
 
 
+func inventory() -> Inventory:
+	return world.inventories[local_player]
+
+
 func carried() -> Array:
 	return world.carried[local_player]

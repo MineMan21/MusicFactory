@@ -170,6 +170,20 @@ def strings(main, accent, top, string_radius):
 
 def models():
     return {
+        # Held items. A vibraslap: a ball and a wooden box joined by a bent rod.
+        "scanner": [
+            lathe("ball", PINK, [(0.0, -0.05), (0.035, -0.035), (0.05, 0.0), (0.035, 0.035), (0.0, 0.05)], 14, (0.13, 0.2, 0)),
+            lathe("rod to ball", DARK, [(0.008, 0.0), (0.008, 0.17)], 8, (0.13, 0.0, 0)),
+            lathe("rod across", DARK, [(0.008, -0.13), (0.008, 0.138)], 8, (0, 0, 0), "x"),
+            lathe("rod to box", DARK, [(0.008, 0.0), (0.008, 0.12)], 8, (-0.13, 0.0, 0)),
+            box("box", BROWN, (0.09, 0.15, 0.08), (-0.13, 0.19, 0)),
+            box("screen", MINT, (0.07, 0.09, 0.01), (-0.13, 0.2, 0.045)),
+        ],
+        "build_tool": [
+            lathe("handle", BROWN, [(0.0, 0.0), (0.02, 0.0), (0.016, 0.25), (0.0, 0.25)], 10),
+            box("head", SKY, (0.17, 0.075, 0.075), (0, 0.27, 0)),
+            box("tip", YELLOW, (0.03, 0.095, 0.095), (0.1, 0.27, 0)),
+        ],
         "strings_alto": strings(PEACH, PINK, 2.7, 0.02),
         "strings_bass": strings(SKY, LILAC, 3.4, 0.045),
         "murmur": [fuzzy_half("face", 0.17, True, 1), fuzzy_half("back", 0.17, False, 1)],

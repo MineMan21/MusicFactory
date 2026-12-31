@@ -49,6 +49,7 @@ func refresh(position_in_steps: float, fraction: float) -> void:
 			_set_text(node.get_node("Above"), _nest_text(building))
 		elif building is Machine:
 			_set_text(node.get_node("Sign"), _machine_text(building))
+			node.get_node("Sign").font_size = 64 if node.get_node("Sign").text.length() < 20 else 48
 			_set_text(node.get_node("Above"), building.status(world))
 			var since := maxf(position_in_steps - building.last_hit, 0.0)
 			node.get_node("String").set_instance_shader_parameter("shake", 0.12 * exp(-since / 2.5))
@@ -71,13 +72,44 @@ func describe(id: int) -> String:
 	return ""
 
 
+## What the scanner says about anything that isn't an instrument.
+func scan(id: int) -> String:
+	if world.pipes.has(id):
+		var pipe := world.pipes[id]
+		var info: Dictionary = Tuning.value("pipe", "tiers")[pipe.tier]
+		return "%s\nCarrying %d per bar, up to %d\n%d %s inside%s" % [info.name, pipe.meter.per_bar(), info.capacity_per_bar,
+			pipe.looks.size(), Tuning.creatures(pipe.looks.size()), ". Backed up!" if pipe.is_backed_up() else ""]
+	var building: Building = world.buildings.get(id)
+	if not building:
+		return ""
+	var title: String = Tuning.building(building.kind, "name")
+	if building is Nest:
+		return "%s\n%s" % [title, _nest_text(building)]
+	if building is Vacuum:
+		var status: String = building.status(world)
+		return "%s\nImporting %d per bar      Exporting %d per bar%s" % [title, building.imports.per_bar(), building.exports.per_bar(), "\n" + status if status else ""]
+	var coming := 0
+	var going := 0
+	for pipe_id in building.pipes:
+		if pipe_id:
+			var pipe := world.pipes[pipe_id]
+			if pipe.to[0] == id:
+				coming += pipe.meter.per_bar()
+			else:
+				going += pipe.meter.per_bar()
+	return "%s\nIn %d per bar      Out %d per bar\n%d of %d inside" % [title, coming, going, building.store.size(), building.buffer]
+
+
+## Such as "6 per bar, peak 12".
+static func rate_text(machine: Machine) -> String:
+	if machine.demand.peak == 0:
+		return "nothing yet"
+	var text := "%s per bar" % String.num(machine.demand.average, 1).trim_suffix(".0")
+	return text if machine.demand.peak <= machine.demand.average else "%s, peak %d" % [text, machine.demand.peak]
+
+
 func _machine_text(machine: Machine) -> String:
-	var rate := "silent"
-	if machine.demand.peak > 0:
-		rate = "%s per bar" % String.num(machine.demand.average, 1).trim_suffix(".0")
-		if machine.demand.peak > machine.demand.average:
-			rate += ", peak %d" % machine.demand.peak
-	return "%s   %s" % [NoteNames.of(machine.midi_note(machine.note)), rate]
+	return "%s   %s" % [NoteNames.of(machine.midi_note(machine.note)), "silent" if machine.demand.peak == 0 else rate_text(machine)]
 
 
 func _nest_text(nest: Nest) -> String:

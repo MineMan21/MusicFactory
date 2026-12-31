@@ -552,3 +552,41 @@ func test_sound_map() -> void:
 		bank = SoundBank.new(NoteMixer.new(), _sound_folder(bad[0]))
 		bank.reload(44100)
 		check(bank.problems.any(func(p: String) -> bool: return bad[1] in p) and bank.sample("strings_alto", 57, 0.125) >= 0, "plays a placeholder and explains: " + bad[1])
+
+
+func test_inventory() -> void:
+	var world := _world()
+	var slots := world.inventories[1].slots
+	check(slots[0] == "scanner" and slots[1] == "build_tool" and slots[2] == "", "starts with the scanner and build tool")
+	var nest: int = world.buildings.keys()[0]
+	world.apply(1, {"type": "grab", "id": nest})
+	check(slots[9] == "greys", "Murmurs appear as a stack in the inventory")
+	world.apply(1, {"type": "move_item", "from": 9, "to": 0})
+	check(slots[0] == "greys" and slots[9] == "scanner", "moving onto an item swaps them")
+	check(not world.apply(1, {"type": "move_item", "from": 0, "to": 99}).ok, "bad slot refused")
+	world.apply(1, {"type": "grab", "id": nest})
+	check(slots.count("greys") == 1, "one stack however many")
+	for i in 2:
+		world.apply(1, {"type": "put", "id": nest})
+	check(slots[0] == "" and slots.count("scanner") == 1, "an empty stack goes away")
+
+
+func test_one_editor_at_a_time() -> void:
+	var world := _world()
+	world.add_player(2)
+	var a := _machine(world, Vector3(10, 0, 0), "x...")
+	var b := _machine(world, Vector3(20, 0, 0), "x...")
+	check(world.apply(1, {"type": "open_editor", "id": a.id}).ok, "open")
+	check(not world.apply(2, {"type": "open_editor", "id": a.id}).ok and not world.apply(2, {"type": "set_note", "id": a.id, "note": 5}).ok, "in use for others")
+	check(world.apply(2, {"type": "open_editor", "id": b.id}).ok and world.apply(2, {"type": "set_note", "id": b.id, "note": 5}).ok, "different machines at once")
+	world.apply(2, {"type": "close_editor", "id": a.id})
+	check(a.editor == 1, "only the editor can close it")
+	world.apply(1, {"type": "close_editor", "id": a.id})
+	check(world.apply(2, {"type": "set_note", "id": a.id, "note": 5}).ok, "free again after closing")
+
+
+func test_put_finds_one_that_fits() -> void:
+	var world := _world()
+	var machine := _machine(world, Vector3(10, 0, 0), "x...")
+	world.carried[1] = [0, world.random_color()]
+	check(world.apply(1, {"type": "put", "id": machine.id}).ok and machine.store == [0], "skips colorful ones when feeding a machine")
