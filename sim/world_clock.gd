@@ -58,3 +58,10 @@ func bar_of_step(step: int) -> int:
 ## The first step of the next bar, which is when edits take effect.
 func next_bar_step(step: int) -> int:
 	return (bar_of_step(step) + 1) * steps_per_bar()
+
+
+## Carries on from a position when the sound device's rate changes.
+func rebase(position: float, frame: int, new_mix_rate: int) -> void:
+	mix_rate = new_mix_rate
+	anchor_step = floori(position)
+	anchor_frame = frame - roundi((position - anchor_step) * frames_per_step())

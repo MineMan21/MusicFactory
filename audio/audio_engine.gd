@@ -25,6 +25,11 @@ func shut_down() -> void:
 	_player.stop()
 
 
+func set_mix_rate(rate: int) -> void:
+	mix_rate = rate
+	_heard = frames_mixed()
+
+
 ## The next frame the mixer will produce. Schedule notes after this.
 func frames_mixed() -> int:
 	return mixer.get_frames_mixed()

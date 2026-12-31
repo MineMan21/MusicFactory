@@ -7,14 +7,20 @@ const LAYER_PIPE := 2
 
 var world: World
 var murmurs := MurmurView.new()
+var confetti := ConfettiView.new()
 var _nodes := {}
 var _pipe_material := ShaderMaterial.new()
+var _string_shader := ShaderMaterial.new()
 
 
 func start(p_world: World) -> void:
 	world = p_world
 	murmurs.world = world
 	add_child(murmurs)
+	confetti.world = world
+	confetti.colors = murmurs.colors
+	add_child(confetti)
+	_string_shader.shader = preload("res://game/string.gdshader")
 	_pipe_material.shader = preload("res://game/clear_pipe.gdshader")
 	world.building_added.connect(_add_building)
 	world.pipe_added.connect(_add_pipe)
@@ -28,6 +34,7 @@ func start(p_world: World) -> void:
 
 func refresh(position_in_steps: float, fraction: float) -> void:
 	murmurs.refresh(position_in_steps, fraction)
+	confetti.refresh(position_in_steps)
 	var beat := position_in_steps / world.clock.steps_per_beat
 	var bob := pow(absf(cos(beat * PI)), 6.0) * 0.035
 	for building: Building in world.buildings.values():
@@ -40,6 +47,11 @@ func refresh(position_in_steps: float, fraction: float) -> void:
 			_set_text(node.get_node("Above"), building.status(world))
 		elif building is Nest:
 			_set_text(node.get_node("Above"), _nest_text(building))
+		elif building is Machine:
+			_set_text(node.get_node("Sign"), _machine_text(building))
+			_set_text(node.get_node("Above"), building.status(world))
+			var since := maxf(position_in_steps - building.last_hit, 0.0)
+			node.get_node("String").set_instance_shader_parameter("shake", 0.12 * exp(-since / 2.5))
 		elif building.kind == "bin":
 			_set_text(node.get_node("Above"), "%d / %d" % [building.store.size(), building.buffer])
 
@@ -51,8 +63,21 @@ func describe(id: int) -> String:
 		var info: Dictionary = Tuning.value("pipe", "tiers")[pipe.tier]
 		return "%s: %d of %d per bar%s" % [info.name, pipe.meter.per_bar(), info.capacity_per_bar, ", backed up" if pipe.is_backed_up() else ""]
 	if world.buildings.has(id):
-		return Tuning.building(world.buildings[id].kind, "name")
+		var building := world.buildings[id]
+		var text: String = Tuning.building(building.kind, "name")
+		if building is Machine:
+			text += ": %s\n%d of %d waiting to play" % [NoteNames.of(building.midi_note(building.note)), building.store.size(), building.buffer]
+		return text
 	return ""
+
+
+func _machine_text(machine: Machine) -> String:
+	var rate := "silent"
+	if machine.demand.peak > 0:
+		rate = "%s per bar" % String.num(machine.demand.average, 1).trim_suffix(".0")
+		if machine.demand.peak > machine.demand.average:
+			rate += ", peak %d" % machine.demand.peak
+	return "%s   %s" % [NoteNames.of(machine.midi_note(machine.note)), rate]
 
 
 func _nest_text(nest: Nest) -> String:
@@ -93,8 +118,34 @@ func _add_building(building: Building) -> void:
 		building.imported.connect(func(look: int) -> void:
 			var start := nest.pos + Vector3(randf_range(-0.7, 0.7), 1.0, randf_range(-0.7, 0.7))
 			murmurs.fly(start, mouth, look, world.step))
+	if building is Machine:
+		_add_machine_parts(node, building.kind)
 	add_child(node)
 	_nodes[building.id] = node
+
+
+## The parts of an instrument that aren't in its model: clear lines and the string.
+func _add_machine_parts(node: Node3D, kind: String) -> void:
+	for z: float in [-0.65, 0.65]:
+		var line := MeshInstance3D.new()
+		line.mesh = PipeMesh.build(PipePath.new(Vector3(-1, 1, z), Vector3.RIGHT, Vector3(1, 1, z), Vector3.LEFT))
+		line.material_override = _pipe_material
+		line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(line)
+	var top: float = Tuning.building(kind, "string_top")
+	var cord := MeshInstance3D.new()
+	cord.name = "String"
+	cord.mesh = CylinderMesh.new()
+	cord.mesh.height = top - 0.4
+	cord.mesh.top_radius = Tuning.building(kind, "string_radius")
+	cord.mesh.bottom_radius = cord.mesh.top_radius
+	cord.mesh.rings = 16
+	cord.position.y = (top + 0.4) / 2.0
+	var material: ShaderMaterial = _string_shader.duplicate()
+	material.set_shader_parameter("length_m", top - 0.4)
+	cord.material_override = material
+	node.add_child(cord)
+	node.add_child(_label("Sign", Vector3(0, 0.5, 1.0), 0.0, 32, false))
 
 
 func _add_pipe(pipe: Pipe) -> void:

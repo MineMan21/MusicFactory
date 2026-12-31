@@ -17,9 +17,10 @@ var _next_out: int = 0
 
 static func create(p_kind: String) -> Building:
 	var building: Building
-	match p_kind:
+	match Tuning.building(p_kind, "role", p_kind):
 		"nest": building = Nest.new()
 		"vacuum": building = Vacuum.new()
+		"machine": building = Machine.new()
 		_: building = Building.new()
 	building.kind = p_kind
 	building.buffer = Tuning.building(p_kind, "buffer", 0)
@@ -37,6 +38,11 @@ func port_position(port: int) -> Vector3:
 
 func port_direction(port: int) -> Vector3:
 	return ports_of(kind)[port].dir.rotated(Vector3.UP, yaw)
+
+
+## Every Murmur inside, wherever it is.
+func contents() -> Array[int]:
+	return store
 
 
 func can_accept(_world: World, _look: int) -> bool:

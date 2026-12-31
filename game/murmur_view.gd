@@ -51,6 +51,8 @@ func refresh(position_in_steps: float, fraction: float) -> void:
 			_draw_nest(building)
 		elif building.kind == "bin":
 			_draw_pile(building)
+		elif building is Machine:
+			_draw_machine(building, position_in_steps)
 	_draw_flights(position_in_steps)
 	multimesh.visible_instance_count = _used
 
@@ -65,7 +67,7 @@ func _draw_pipe(pipe: Pipe, fraction: float) -> void:
 		var angle := serial * 2.4
 		var forward := pipe.path.direction_at(place)
 		var side := forward.cross(Vector3.UP).normalized()
-		var hop := absf(sin((_beat + serial * 0.13) * PI)) * 0.05
+		var hop := absf(sin((_beat + serial * 0.13) * PI)) * (0.05 if world.is_grey(pipe.looks[i]) else 0.1)
 		var at := pipe.path.position_at(place) + side * cos(angle) * 0.08 + Vector3.UP * (sin(angle) * 0.05 + hop - 0.03)
 		_add(at, forward, 1.0, pipe.looks[i])
 
@@ -89,6 +91,50 @@ func _draw_pile(bin: Building) -> void:
 		var out := Vector3(sin(angle), 0, cos(angle))
 		var hop := absf(sin((_beat + (n % 3) * 0.33) * PI)) * 0.06
 		_add(bin.pos + out * 0.58 * sqrt((n % 14 + 0.5) / 14.0) + Vector3.UP * (0.55 + layer * 0.2 + hop), out, 1.0, bin.store[i])
+
+
+## Matches the string machine models: tube on the left, string in the middle,
+## catcher on the right, supply line at the back, exit line at the front.
+func _draw_machine(machine: Machine, now: float) -> void:
+	var place := Transform3D(Basis(Vector3.UP, machine.yaw), machine.pos)
+	var right := place.basis.x
+	for i in mini(machine.store.size(), 12):
+		var angle := i * 2.39996
+		var radius := 0.06 + 0.19 * sqrt((i % 6) / 6.0)
+		var hop := absf(sin((_beat + (i % 3) * 0.33) * PI)) * 0.04
+		var at := Vector3(-0.62 + sin(angle) * radius, 2.24 + (i / 6) * 0.13 + hop, cos(angle) * radius)
+		_add(place * at, place.basis.z, 0.6, machine.store[i])
+	for item in machine.incoming:
+		_add(_along(item, now, machine.id), item.to - item.from, 1.0, item.look)
+	for item in machine.playing:
+		# Loaded in the tube, then shot at the string over the last step.
+		var shot := clampf(now - item.step + 1.0, 0.0, 1.0)
+		if shot > 0.0:
+			_add(place * Vector3(lerpf(-0.6, -0.12, shot), 1.75, 0), right, 0.9, item.look)
+	var queue := 0
+	for item in machine.spent:
+		if item.from == item.to and now < item.end:
+			# Bounces off the string into the catcher, then drops into the exit line.
+			var fall: float = (now - item.start) / Machine.FALL
+			var at := Vector3(lerpf(-0.12, 0.62, minf(fall * 1.6, 1.0)), 1.75 + sin(minf(fall * 1.6, 1.0) * PI) * 0.5, 0.1)
+			if fall > 0.625:
+				at = at.lerp(Vector3(0.62, 1.0, 0.65), (fall - 0.625) / 0.375)
+			_add(place * at, right, 1.0, item.look)
+		elif now < item.end:
+			_add(_along(item, now, machine.id), item.to - item.from, 1.0, item.look)
+		else:
+			# Stuck: line up along the exit line.
+			var back: Vector3 = (item.from - item.to).normalized() if item.from != item.to else -right
+			_add(item.to + back * 0.2 * queue, -back, 1.0, item.look)
+			queue += 1
+
+
+func _along(item: Dictionary, now: float, id: int) -> Vector3:
+	# Different spots across the line, so passing Murmurs don't merge.
+	var lane: float = id * 2.4 + item.start * 1.3
+	var across: Vector3 = (item.to - item.from).normalized().cross(Vector3.UP) * cos(lane) * 0.09 + Vector3.UP * sin(lane) * 0.06
+	var t := clampf((now - item.start) / maxf(item.end - item.start, 1.0), 0.0, 1.0)
+	return item.from.lerp(item.to, t) + across + Vector3.UP * absf(sin((_beat + item.start * 0.13) * PI)) * 0.06
 
 
 func _draw_flights(now: float) -> void:

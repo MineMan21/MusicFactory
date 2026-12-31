@@ -3,7 +3,7 @@
 A first-person factory game where the factory makes music. The full design is in
 `murmurs-claude-code-prompt.md`.
 
-**Status:** Milestone 2, part 1 of 3 (walk and build). Instruments come next.
+**Status:** Milestone 2, part 2 of 3 (make music). The scanner comes next.
 
 ## Running it
 
@@ -19,12 +19,21 @@ To get a newer version later, close Godot, run `git pull` in this folder, and op
 Press **2** for the build tool, and use the **mouse wheel** to choose what to build.
 
 1. Place a **vacuum** beside the nest. It turns to face the nest by itself.
-2. Place a **test bin** a little way off.
-3. Choose **pipe**, click the green dot on the vacuum, then the one on the bin.
-4. Add a **junction** to split one pipe into two, or join two into one.
+2. Hold **Ctrl** and place some **alto strings** and **bass strings** side by side.
+   Touching machines link into a row and share one supply line and one exit line.
+3. Place a **test bin** a little way off.
+4. Choose **pipe** and connect the vacuum to a green ring at the end of the row, and a
+   pink ring to the bin.
+5. Press **1** for hands and point at a machine. The **mouse wheel** changes its note and
+   **T** changes its rhythm. (These are temporary, until the scanner exists.)
 
 Hold **Ctrl** to snap to the grid, press **R** to turn, and **X** to remove. All the
 keys are listed on screen (**F1** hides them).
+
+### Changing the sounds
+
+Put a `.sf2` or `.wav` file in `assets/sounds/`, edit one line of
+`assets/sounds/sound_map.cfg`, and press **P** in the game. The file explains itself.
 
 ### Audio timing test
 
@@ -50,6 +59,8 @@ This one opens a window and plays the game by itself:
 ```bash
 godot --path . res://tests/play/play_test.tscn
 ```
+
+`music_test.tscn` in the same folder builds a small factory and plays a tune.
 
 ## Where things are
 

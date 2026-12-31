@@ -29,12 +29,20 @@ struct MixNote {
 	float left = 1.0f;
 	float right = 1.0f;
 	int64_t cursor = 0;
+	int emitter = -1; // Where it comes from, or -1 for a fixed volume.
+	float emitter_left = 0.0f, emitter_right = 0.0f; // Volume reached so far.
 };
 
 struct MixerCore {
 	static constexpr uint32_t QUEUE = 8192; // Power of two.
 	static constexpr int MAX_PENDING = 8192;
-	static constexpr int MAX_VOICES = 512;
+	static constexpr int MAX_VOICES = 1024;
+	static constexpr int MAX_EMITTERS = 1024;
+
+	// Volume of each emitter, kept up to date by the main thread so that ringing
+	// notes still follow the listener.
+	std::atomic<float> emitter_left[MAX_EMITTERS] = {};
+	std::atomic<float> emitter_right[MAX_EMITTERS] = {};
 
 	MixNote queue[QUEUE];
 	std::atomic<uint32_t> head{ 0 }, tail{ 0 };
@@ -80,7 +88,10 @@ public:
 	// Notes already scheduled with the sample still finish.
 	void remove_sample(int64_t p_id);
 	// Returns false if the sample id is unknown or the queue is full.
-	bool schedule(int64_t p_id, int64_t p_start_frame, float p_left, float p_right);
+	bool schedule(int64_t p_id, int64_t p_start_frame, float p_left, float p_right, int p_emitter);
+	void set_emitter(int p_emitter, float p_left, float p_right);
+	// The loudest 50 ms stretch and the highest peak, as (loudness, peak).
+	static godot::Vector2 measure(const godot::PackedVector2Array &p_frames, int p_mix_rate);
 	void clear_notes();
 
 	int64_t get_frames_mixed() const { return core->frames_mixed.load(std::memory_order_acquire); }

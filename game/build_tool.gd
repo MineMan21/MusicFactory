@@ -136,7 +136,7 @@ func _preview_pipe(looking_at: Dictionary) -> void:
 		for port in building.pipes.size():
 			var at := building.port_position(port)
 			var along := (at - player.eye()).dot(player.aim())
-			if building.pipes[port] or along < 0.0 or along > Player.REACH:
+			if building.pipes[port] or world.is_port_covered(building, port) or along < 0.0 or along > Player.REACH:
 				continue
 			free.append([building.id, port])
 			var off := at.distance_to(player.eye() + player.aim() * along)

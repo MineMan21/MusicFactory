@@ -113,12 +113,12 @@ func test_mixer_clear_remove_and_overload() -> void:
 		accepted += int(mixer.schedule(id, 2000))
 	check(accepted == 8192, "a full queue refuses notes instead of crashing")
 	_mix(playback, 1024)
-	check(mixer.get_active_voices() == 512, "voices are capped")
+	check(mixer.get_active_voices() == 1024, "voices are capped")
 	var begin := Time.get_ticks_usec()
 	_mix(playback, 44100)
 	var load_percent := (Time.get_ticks_usec() - begin) / 10000.0
-	print("Mixing 512 notes at once uses %.1f%% of one CPU core" % load_percent)
-	check(load_percent < 50.0, "mixer keeps up with 512 notes")
+	print("Mixing 1024 notes at once uses %.1f%% of one CPU core" % load_percent)
+	check(load_percent < 50.0, "mixer keeps up with 1024 notes")
 
 
 func test_soundfont() -> void:
@@ -161,7 +161,7 @@ func _pipe(world: World, from: int, from_port: int, to: int, to_port: int) -> in
 func _count_all(world: World) -> int:
 	var total := 0
 	for building: Building in world.buildings.values():
-		total += building.store.size()
+		total += building.contents().size()
 		if building is Nest:
 			total += building.count + building.hand_only
 	for pipe: Pipe in world.pipes.values():
@@ -272,13 +272,15 @@ func test_no_murmurs_lost_or_duplicated() -> void:
 		var id: int = ids[random.randi() % ids.size()]
 		var spot := Vector3(random.randf_range(-12, 12), 0, random.randf_range(-12, 12))
 		var command: Dictionary = [
-			{"type": "place", "kind": ["vacuum", "junction", "bin"][random.randi() % 3], "pos": spot, "yaw": random.randf() * TAU},
+			{"type": "place", "kind": ["vacuum", "junction", "bin", "strings_alto"][random.randi() % 4], "pos": spot, "yaw": random.randf() * TAU},
 			{"type": "connect", "from": [id, random.randi() % 4], "to": [ids[random.randi() % ids.size()], random.randi() % 4]},
+			{"type": "place", "kind": "strings_bass", "pos": spot.snappedf(2.0), "yaw": 0.0},
+			{"type": "set_pattern", "id": id, "pattern": 0, "steps": _steps("x."), "bars": 4},
 			{"type": "connect", "from": [id, 0], "to": [ids[random.randi() % ids.size()], 0]},
 			{"type": "remove", "id": id if random.randf() < 0.2 else -1},
 			{"type": "grab", "id": id},
 			{"type": "put", "id": id},
-		][random.randi() % 6]
+		][random.randi() % 8]
 		placed += int(world.apply(1, command).ok)
 		world.tick()
 		if _count_all(world) != total:
@@ -308,3 +310,245 @@ func test_nest_fallback() -> void:
 		world.apply(1, {"type": "grab", "id": nest.id})
 	_run(world, 40)
 	check(world.carried[1].size() == 2 and nest.hand_only == 2, "stops once the player has enough")
+
+
+func _steps(text: String) -> PackedInt32Array:
+	var steps := PackedInt32Array()
+	for i in 64:
+		steps.append(int(text[i % text.length()] == "x"))
+	return steps
+
+
+func _machine(world: World, pos: Vector3, rhythm: String, kind := "strings_alto") -> Machine:
+	var id := _put_building(world, kind, pos)
+	check(world.apply(1, {"type": "set_pattern", "id": id, "pattern": 0, "steps": _steps(rhythm), "bars": 4}).ok, "set pattern")
+	return world.buildings[id]
+
+
+func test_pattern_switching() -> void:
+	var a := Pattern.new(64, 8)
+	var b := Pattern.new(64, 4)
+	var both: Array[Pattern] = [a, b]
+	check(Pattern.cycle_bars(both) == 8 and Pattern.locate(both, 8 * 16, 16).pattern == 0, "an empty B is left out")
+	b.play_when_empty = true
+	check(Pattern.cycle_bars(both) == 12, "unless it's a deliberate rest")
+	b.play_when_empty = false
+	b.steps[0] = 1
+	var ok := true
+	for bar in range(0, 60):
+		var at := Pattern.locate(both, bar * 16 + 5, 16)
+		var turn := bar % 12
+		ok = ok and at.pattern == (0 if turn < 8 else 1)
+		ok = ok and at.step == ((turn if turn < 8 else turn - 8) % 4) * 16 + 5
+	check(ok, "A for 8 bars, B for 4, always starting from the first step")
+	a.bars = 2
+	check(Pattern.locate(both, 16 + 3, 16).step == 19 and Pattern.locate(both, 32, 16) == {"pattern": 1, "step": 0}, "A at 2 bars plays its first half")
+	a.steps = _steps("x...")
+	b.steps = _steps("x.")
+	a.bars = 4
+	check(Pattern.demand(both, 16) == {"average": 6.0, "peak": 8}, "demand shows average and peak")
+
+
+func _heard(world: World) -> Array:
+	var heard := []
+	world.note_decided.connect(func(m: Machine, step: int, midi: int, _length: int) -> void: heard.append([m.id, step, midi]))
+	return heard
+
+
+func test_machines_play_on_the_beat() -> void:
+	var world := _world()
+	var heard := _heard(world)
+	var early := _machine(world, Vector3(10, 0, 0), "x...")
+	var bin := _put_building(world, "bin", Vector3(20, 0, 8))
+	_pipe(world, early.id, 2, bin, 0)
+	early.store.assign(range(32).map(func(_i: int) -> int: return 0))
+	_run(world, 3)
+	for i in 7:
+		world.tick()
+	var late := _machine(world, Vector3(10, 0, 20), "x...")
+	late.store.assign(early.store)
+	_run(world, 2)
+	check(heard.all(func(n: Array) -> bool: return n[1] % 4 == 0 and n[2] == 57), "notes fall on the beat, on A3")
+	var by := func(id: int) -> Array:
+		return heard.filter(func(n: Array) -> bool: return n[0] == id and n[1] >= 64).map(func(n: Array) -> int: return n[1])
+	check(by.call(early.id) == by.call(late.id) and by.call(late.id).size() > 3, "machines built at different times line up")
+	check(world.buildings[bin].store.size() > 5 and world.buildings[bin].store.all(func(l: int) -> bool: return not world.is_grey(l)), "used ones leave, all colorful")
+	check(heard.all(func(n: Array) -> bool: return n[1] >= 16), "a new machine starts on a bar")
+
+	heard.clear()
+	while world.step % 16 != 2:
+		world.tick()
+	world.apply(1, {"type": "set_note", "id": early.id, "note": 3})
+	var from := world.step + 4
+	_run(world, 2)
+	var own := heard.filter(func(n: Array) -> bool: return n[0] == early.id)
+	var bar_after := (from / 16 + 1) * 16
+	check(own.all(func(n: Array) -> bool: return n[2] == (60 if n[1] >= bar_after else 57)) and own.size() > 6, "a note change waits for the next bar")
+
+
+func test_starving_skips_notes_but_keeps_rhythm() -> void:
+	var world := _world()
+	var heard := _heard(world)
+	var machine := _machine(world, Vector3(10, 0, 0), "x.")
+	var bin := _put_building(world, "bin", Vector3(20, 0, 8))
+	_pipe(world, machine.id, 2, bin, 0)
+	_run(world, 2)
+	for i in 100:
+		if i % 7 == 0:
+			machine.store.append(0)
+		world.tick()
+	check(heard.size() > 10 and heard.all(func(n: Array) -> bool: return n[1] % 2 == 0), "%d notes still on the beat" % heard.size())
+	check(machine.last_skipped > machine.last_played - 16 and machine.status(world) != "", "starving is shown")
+
+
+func test_blocked_exit_stops_the_machine() -> void:
+	var world := _world()
+	var heard := _heard(world)
+	var machine := _machine(world, Vector3(10, 0, 0), "x.")
+	machine.store.assign(range(32).map(func(_i: int) -> int: return 0))
+	_run(world, 8)
+	var stopped := heard.size()
+	check(stopped >= 8 and stopped < 14 and machine.store.size() == 32 - stopped, "stops with a full exit after %d notes" % stopped)
+	check(machine.status(world) == "Needs an exit pipe", "and says why")
+	var bin := _put_building(world, "bin", Vector3(20, 0, 8))
+	_pipe(world, machine.id, 2, bin, 0)
+	_run(world, 2)
+	check(heard.size() > stopped + 6 and world.buildings[bin].store.size() > 8, "starts again once it clears")
+
+
+func test_rows_share_supply_and_exit() -> void:
+	var world := _world()
+	var heard := _heard(world)
+	var row: Array[Machine] = []
+	for i in 5:
+		row.append(_machine(world, Vector3(8 + i * 2, 0, 10), "x...", "strings_bass" if i == 0 else "strings_alto"))
+	var alone := _machine(world, Vector3(8, 0, 20.5), "x...")
+	check(row[4].row.size() == 5 and alone.row.size() == 1, "side by side machines link, others don't")
+	check(world.is_port_covered(row[1], 0) and not world.is_port_covered(row[0], 1), "only the ends take pipes")
+	check(world.plan_pipe([row[1].id, 2], [alone.id, 0]).error != "", "no pipes in the middle of a row")
+	var vacuum := _put_building(world, "vacuum", Vector3(0, 0, 3))
+	var bin := _put_building(world, "bin", Vector3(24, 0, 20))
+	_pipe(world, vacuum, 0, row[0].id, 1)
+	_pipe(world, row[4].id, 2, bin, 0)
+	check(world.placement_error("strings_alto", Vector3(18, 0, 10), 0.0) == "A pipe is in the way", "can't extend over a pipe")
+	_run(world, 12)
+	heard.clear()
+	_run(world, 4)
+	for machine in row:
+		var count := heard.filter(func(n: Array) -> bool: return n[0] == machine.id).size()
+		check(count == 16, "machine %d plays every beat: %d" % [machine.id, count])
+	check(world.buildings[bin].store.size() > 100, "one exit pipe serves the row")
+	var total := _count_all(world)
+	world.apply(1, {"type": "remove", "id": row[2].id})
+	check(_count_all(world) == total and row[0].row.size() == 2 and row[4].row.size() == 2, "removing the middle splits the row and loses nobody")
+	_run(world, 6)
+	check(_count_all(world) == total, "still nobody lost")
+
+
+func test_colorful_never_power_machines() -> void:
+	var world := _world()
+	var machine := _machine(world, Vector3(10, 0, 0), "x")
+	world.carried[1] = [world.random_color()]
+	check(not world.apply(1, {"type": "put", "id": machine.id}).ok, "colorful refused by hand")
+	world.carried[1] = [0]
+	check(world.apply(1, {"type": "put", "id": machine.id}).ok, "grey accepted by hand")
+
+
+func test_clock_rebase() -> void:
+	var clock := WorldClock.new(44100)
+	clock.anchor_frame = 100
+	clock.rebase(37.25, 90000, 48000)
+	check(absf(clock.position_at_frame(90000) - 37.25) < 0.001 and clock.frame_at_step(45) - clock.frame_at_step(37) == 48000, "keeps its place when the sample rate changes")
+
+
+func test_mixer_emitters_and_measuring() -> void:
+	var mixer := NoteMixer.new()
+	var playback := mixer.instantiate_playback()
+	playback.start()
+	var flat := PackedVector2Array()
+	flat.resize(2048)
+	flat.fill(Vector2(0.5, 0.5))
+	var id := mixer.add_sample(flat)
+	mixer.set_emitter(3, 1.0, 0.5)
+	mixer.schedule(id, 0, 1.0, 1.0, 3)
+	check(_mix(playback, 512)[511].is_equal_approx(Vector2(0.5, 0.25)), "emitter sets volume")
+	mixer.set_emitter(3, 0.0, 0.5)
+	var fading := _mix(playback, 512)
+	check(fading[0].x > 0.49 and absf(fading[256].x - 0.25) < 0.01 and fading[511].x < 0.01, "volume glides without clicks")
+	flat.resize(4410)
+	flat.fill(Vector2(0.5, 0.5))
+	check(NoteMixer.measure(flat, 44100).is_equal_approx(Vector2(0.5, 0.5)), "loudness and peak")
+
+
+func test_note_names() -> void:
+	check(NoteNames.of(60) == "C4" and NoteNames.of(69) == "A4" and NoteNames.of(33) == "A1", "middle C is C4")
+	check(NoteNames.parse("c#4") == 61 and NoteNames.parse("A1") == 33 and NoteNames.parse("H2") == -1 and NoteNames.parse("") == -1, "names read back")
+
+
+## Strongest pitch in a sound, by counting how well it repeats.
+func _pitch(frames: PackedVector2Array, rate: int, near: float) -> float:
+	var best := -INF
+	var found := 0.0
+	for lag in range(int(rate / near / 1.12), int(rate / near * 1.12) + 1):
+		var sum := 0.0
+		for i in range(2000, 5000):
+			sum += frames[i].x * frames[i + lag].x
+		if sum > best:
+			best = sum
+			found = float(rate) / lag
+	return found
+
+
+func _sound_folder(map: String) -> String:
+	var folder := "user://sound_test/"
+	DirAccess.make_dir_recursive_absolute(folder)
+	var file := FileAccess.open(folder + "sound_map.cfg", FileAccess.WRITE)
+	file.store_string(map)
+	file.close()
+	DirAccess.copy_absolute("res://assets/sounds/placeholder.sf2", folder + "good.sf2")
+	DirAccess.copy_absolute("res://project.godot", folder + "broken.sf2")
+	DirAccess.copy_absolute("res://project.godot", folder + "broken.wav")
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = 22050
+	var data := PackedByteArray()
+	data.resize(22050 * 2)
+	for i in 22050:
+		data.encode_s16(i * 2, roundi(9000 * sin(TAU * 220.0 * i / 22050)))
+	wav.data = data
+	wav.save_to_wav(folder + "a3.wav")
+	return folder
+
+
+func test_sound_map() -> void:
+	var bank := SoundBank.new(NoteMixer.new())
+	bank.reload(44100)
+	check(bank.problems.is_empty(), "the game's own sound map works: %s" % [bank.problems])
+	var tuned := true
+	for midi: int in [57, 64, 68]:
+		var hz := 440.0 * pow(2.0, (midi - 69) / 12.0)
+		tuned = tuned and absf(_pitch(bank._render("strings_alto", midi, 0.125), 44100, hz) / hz - 1.0) < 0.015
+	check(tuned, "soundfont notes are in tune")
+
+	var rate := int(AudioServer.get_mix_rate())
+	bank = SoundBank.new(NoteMixer.new(), _sound_folder("[strings_alto]\nwavs={\"A3\": \"a3.wav\"}\n[strings_bass]\nsoundfont=\"good.sf2\"\npreset=46\nvolume=0.5"))
+	bank.reload(rate)
+	check(bank.problems.is_empty(), "swapping sounds needs only the map: %s" % [bank.problems])
+	check(absf(_pitch(bank._render("strings_alto", 57, 0.125), rate, 220.0) - 220.0) < 3.0, "a recording plays at its own pitch")
+	check(absf(_pitch(bank._render("strings_alto", 64, 0.125), rate, 329.6) - 329.6) < 5.0, "and is shifted for other notes")
+	var alto := NoteMixer.measure(bank._render("strings_alto", 63, 0.125), rate).x * bank.volume("strings_alto")
+	var bass := NoteMixer.measure(bank._render("strings_bass", 39, 0.125), rate).x * bank.volume("strings_bass")
+	check(absf(alto / bass - 2.0) < 0.01, "loudness is evened out, then volume applies")
+
+	for bad: Array in [
+		["", "no sound"], ["[strings_alto", "typo"],
+		["[strings_alto]\nsoundfont=\"gone.sf2\"", "isn't in the sounds folder"],
+		["[strings_alto]\nsoundfont=\"broken.sf2\"", "can't be read"],
+		["[strings_alto]\nwavs={\"A3\": \"broken.wav\"}", "can't be read"],
+		["[strings_alto]\nwavs={\"H9\": \"a3.wav\"}", "isn't a note name"],
+		["[strings_alto]\nwavs=5", "no usable wavs"],
+		["[strings_alto]\nsoundfont=\"good.sf2\"\npreset=99", "no preset 99"],
+	]:
+		bank = SoundBank.new(NoteMixer.new(), _sound_folder(bad[0]))
+		bank.reload(44100)
+		check(bank.problems.any(func(p: String) -> bool: return bad[1] in p) and bank.sample("strings_alto", 57, 0.125) >= 0, "plays a placeholder and explains: " + bad[1])

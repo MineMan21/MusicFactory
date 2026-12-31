@@ -6,9 +6,9 @@ usage: build_models.py [model_id ...]      (default: all)
 Needs Python 3.13 with:  pip install bpy==5.3.1 pillow
 Writes assets/models/<id>.glb and assets/textures/<id>/albedo.png.
 
-An albedo.png that already exists is kept, so real crayon art is never
-overwritten. Delete the file first to get the placeholder back. Models listed in
-assets/locked_uvs.txt are skipped completely.
+Files that already exist are always kept, so nobody's own models or crayon art
+are ever overwritten. Delete a file first to get its placeholder back. Models
+listed in assets/locked_uvs.txt are never made again, even if the file is gone.
 
 Every part is a rectangle (or disc) in the texture, laid out in the order it's
 listed here. So unwraps never overlap, and stay the same between runs.
@@ -139,8 +139,39 @@ def stub(name, color, reach, axis):
                  16, (0, 1, 0), axis)
 
 
+def rod(name, color, radius, bottom, top, x, z):
+    return lathe(name, color, [(radius, bottom), (radius, top)], 10, (x, 0, z))
+
+
+def strings(main, accent, top, string_radius):
+    """A one-note string machine. A Murmur is shot across to pluck the string.
+
+    The clear supply line (z = -0.65) and exit line (z = 0.65) are drawn by the
+    game, and so is the string at x = 0, z = 0.
+    """
+    ring = [(0.27, 0.9), (0.33, 0.9), (0.33, 1.0), (0.27, 1.0), (0.27, 0.9)]
+    return [
+        box("base", main, (1.9, 0.25, 1.9), (0, 0.125, 0)),
+        box("spine", main, (0.24, top - 0.2, 0.16), (0, 0.25 + (top - 0.2) / 2, -0.26)),
+        box("arm", accent, (0.4, 0.2, 0.6), (0, top + 0.1, -0.06)),
+        lathe("foot of string", accent, [(0.2, 0.25), (0.2, 0.35), (string_radius * 2, 0.45), (0.0, 0.45)], 14),
+        lathe("tube", YELLOW, [(0.0, 0.0), (0.26, 0.02), (0.26, 0.4), (0.32, 0.42), (0.32, 0.5), (0.22, 0.5), (0.2, 0.3), (0.0, 0.25)], 18, (-0.92, 1.75, 0), "x"),
+        lathe("hopper", CREAM, [(0.1, 1.98), (0.3, 2.08), (0.42, 2.36), (0.38, 2.36), (0.26, 2.12), (0.0, 2.05)], 18, (-0.62, 0, 0)),
+        lathe("catcher", LILAC, [(0.18, 1.0), (0.18, 1.2), (0.38, 1.5), (0.34, 1.5), (0.14, 1.2), (0.14, 1.0)], 18, (0.62, 0, 0.1)),
+        box("sign", CREAM, (1.7, 0.4, 0.06), (0, 0.5, 0.94)),
+        rod("tube post", BROWN, 0.07, 0.25, 1.52, -0.68, 0),
+        rod("catcher post", BROWN, 0.07, 0.25, 1.02, 0.62, 0.1),
+        *[lathe(f"ring {i + 1}", MINT if z < 0 else PINK, ring, 14, (0, 1, z), axis)
+          for i, (axis, z) in enumerate([("x", -0.65), ("-x", -0.65), ("x", 0.65), ("-x", 0.65)])],
+        *[rod(f"line post {i + 1}", BROWN, 0.05, 0.25, 0.73, x, z)
+          for i, (x, z) in enumerate([(-0.75, -0.65), (0.75, -0.65), (-0.75, 0.65), (0.75, 0.65)])],
+    ]
+
+
 def models():
     return {
+        "strings_alto": strings(PEACH, PINK, 2.7, 0.02),
+        "strings_bass": strings(SKY, LILAC, 3.4, 0.045),
         "murmur": [fuzzy_half("face", 0.17, True, 1), fuzzy_half("back", 0.17, False, 1)],
         "nest": [
             lathe("mound", PEACH, [(2.0, 0.0), (1.95, 0.35), (1.6, 0.8), (1.25, 1.05), (1.0, 1.1), (0.8, 0.95), (0.6, 0.6), (0.0, 0.5)], 28, bump=0.05, seed=3),
@@ -265,16 +296,14 @@ def main():
     locked_file = ROOT / "assets/locked_uvs.txt"
     locked = {line.split("#")[0].strip() for line in locked_file.read_text().splitlines()}
     for model_id in sys.argv[1:] or everything:
-        if model_id in locked:
-            print(f"{model_id}: UVs are locked, skipped")
-            continue
+        model = ROOT / f"assets/models/{model_id}.glb"
+        texture = ROOT / f"assets/textures/{model_id}/albedo.png"
         parts = everything[model_id]
         boxes = layout(parts)
-        export(model_id, parts, boxes, ROOT / f"assets/models/{model_id}.glb")
-        texture = ROOT / f"assets/textures/{model_id}/albedo.png"
-        if texture.exists():
-            print(f"{model_id}: kept its existing albedo.png")
-        else:
+        if not model.exists() and model_id not in locked:
+            export(model_id, parts, boxes, model)
+            print(f"{model_id}: made a placeholder model")
+        if not texture.exists() and model_id not in locked:
             paint(model_id, parts, boxes, texture)
             print(f"{model_id}: painted a placeholder albedo.png")
 

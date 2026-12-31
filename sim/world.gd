@@ -9,6 +9,8 @@ signal building_added(building: Building)
 signal building_removed(building: Building)
 signal pipe_added(pipe: Pipe)
 signal pipe_removed(pipe: Pipe)
+## A machine will play this note. The step is still a little way off.
+signal note_decided(machine: Machine, step: int, midi_note: int, length: int)
 
 var clock: WorldClock
 var step: int = 0
@@ -59,6 +61,10 @@ func is_grey(look: int) -> bool:
 	return look < Tuning.value("world", "grey_looks")
 
 
+func random_color() -> int:
+	return Tuning.value("world", "grey_looks") + rng.randi_range(0, Tuning.value("world", "color_looks") - 1)
+
+
 # Commands
 
 ## Checks and carries out one player action. Returns {"ok": bool, "error": String,
@@ -72,6 +78,8 @@ func apply(player: int, command: Dictionary) -> Dictionary:
 		"remove": return _remove(player, command.id)
 		"grab": return _grab(player, command.id)
 		"put": return _put(player, command.id)
+		"set_note": return _set_note(command.id, command.note)
+		"set_pattern": return _set_pattern(command.id, command.pattern, command.steps, command.bars, command.get("play_when_empty", false))
 		"debug_set_nests":
 			for building: Building in buildings.values():
 				if building is Nest:
@@ -93,7 +101,21 @@ func placement_error(kind: String, pos: Vector3, yaw: float) -> String:
 			return "Something is in the way"
 	if kind == "vacuum" and _nest_beside(pos, yaw) == 0:
 		return "Needs to be next to a nest"
+	for side in _row_neighbors(kind, pos, yaw):
+		var facing := (pos - side.pos).normalized()
+		for port in side.pipes.size():
+			if side.pipes[port] and side.port_direction(port).dot(facing) > 0.9:
+				return "A pipe is in the way"
 	return ""
+
+
+## True if the port is joined to the next machine in a row, so no pipe fits.
+func is_port_covered(building: Building, port: int) -> bool:
+	if building is Machine:
+		for side in _row_neighbors(building.kind, building.pos, building.yaw):
+			if building.port_direction(port).dot((side.pos - building.pos).normalized()) > 0.9:
+				return true
+	return false
 
 
 ## Works out which way a pipe between two ports would flow. Returns the ends as
@@ -120,6 +142,8 @@ func plan_pipe(a: Array, b: Array) -> Dictionary:
 		plan.error = "Both ends are %s" % ("exits" if a_type == "out" else "entrances")
 	elif start.pipes[plan.from[1]] or end.pipes[plan.to[1]]:
 		plan.error = "Already has a pipe"
+	elif is_port_covered(start, plan.from[1]) or is_port_covered(end, plan.to[1]):
+		plan.error = "Already linked to the next machine"
 	elif plan.path.length < Tuning.value("pipe", "min_length"):
 		plan.error = "Too close"
 	elif plan.path.length > Tuning.value("pipe", "max_length"):
@@ -160,9 +184,9 @@ func _remove(player: int, id: int) -> Dictionary:
 	for pipe_id in building.pipes.duplicate():
 		if pipe_id:
 			_remove_pipe(player, pipes[pipe_id])
-	carried[player].append_array(building.store)
-	building.store.clear()
+	carried[player].append_array(building.contents())
 	buildings.erase(id)
+	_link_rows()
 	building_removed.emit(building)
 	return _done()
 
@@ -173,6 +197,32 @@ func _remove_pipe(player: int, pipe: Pipe) -> void:
 	buildings[pipe.to[0]].pipes[pipe.to[1]] = 0
 	pipes.erase(pipe.id)
 	pipe_removed.emit(pipe)
+
+
+## Edits are heard from the next bar whose notes aren't decided yet.
+func _set_note(id: int, note: int) -> Dictionary:
+	var machine := buildings.get(id) as Machine
+	if not machine:
+		return _fail("That isn't an instrument")
+	if note < 0 or note >= 12:
+		return _fail("No such note")
+	machine.note = note
+	return _done()
+
+
+func _set_pattern(id: int, index: int, steps: PackedInt32Array, bars: int, play_when_empty: bool) -> Dictionary:
+	var machine := buildings.get(id) as Machine
+	if not machine:
+		return _fail("That isn't an instrument")
+	if index < 0 or index >= machine.patterns.size() or steps.size() != machine.patterns[index].steps.size():
+		return _fail("No such pattern")
+	if bars < 1 or bars > 999 or Array(steps).any(func(length: int) -> bool: return length < 0 or length > steps.size()):
+		return _fail("That doesn't fit the pattern")
+	machine.patterns[index].steps = steps.duplicate()
+	machine.patterns[index].bars = bars
+	machine.patterns[index].play_when_empty = play_when_empty
+	machine.patterns_changed(clock)
+	return _done()
 
 
 func _grab(player: int, id: int) -> Dictionary:
@@ -211,7 +261,7 @@ func usable_greys() -> int:
 	for looks: Array in carried.values():
 		total += looks.filter(is_grey).size()
 	for building: Building in buildings.values():
-		total += building.store.filter(is_grey).size()
+		total += building.contents().filter(is_grey).size()
 	for pipe: Pipe in pipes.values():
 		total += Array(pipe.looks).filter(is_grey).size()
 	return total
@@ -241,9 +291,45 @@ func _add_building(kind: String, pos: Vector3, yaw: float) -> Building:
 		building.nest_id = _nest_beside(pos, yaw)
 		building.imports = RateMeter.new(clock.steps_per_bar())
 		building.exports = RateMeter.new(clock.steps_per_bar())
+	if building is Machine:
+		building.setup(clock)
 	buildings[building.id] = building
+	_link_rows()
 	building_added.emit(building)
 	return building
+
+
+## Machines standing exactly side by side, facing the same way, form a row.
+func _row_neighbors(kind: String, pos: Vector3, yaw: float) -> Array[Machine]:
+	var found: Array[Machine] = []
+	if Tuning.building(kind, "role", "") != "machine":
+		return found
+	var width: float = Tuning.building(kind, "size").x
+	var beside := Vector3(width, 0, 0).rotated(Vector3.UP, yaw)
+	for other: Building in buildings.values():
+		if other is Machine and absf(angle_difference(other.yaw, yaw)) < 0.01:
+			if other.pos.distance_to(pos + beside) < 0.02 or other.pos.distance_to(pos - beside) < 0.02:
+				found.append(other)
+	return found
+
+
+func _link_rows() -> void:
+	var seen := {}
+	for building: Building in buildings.values():
+		if not building is Machine or seen.has(building.id):
+			continue
+		var row: Array[int] = [building.id]
+		seen[building.id] = true
+		var i := 0
+		while i < row.size():
+			var member := buildings[row[i]]
+			for side in _row_neighbors(member.kind, member.pos, member.yaw):
+				if not seen.has(side.id):
+					seen[side.id] = true
+					row.append(side.id)
+			i += 1
+		for id in row:
+			buildings[id].row = row
 
 
 func _nest_beside(pos: Vector3, yaw: float) -> int:

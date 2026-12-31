@@ -34,10 +34,13 @@ fixed sound card delay.
   numbers are rough.
 - The test also checks itself first, by finding faked errors of known size.
 
-## Remember for Milestone 2
+## In the game
 
-- **Leave headroom.** Four full-volume harp notes at once peak at 2.4 times the
-  maximum and distort. The sound map's loudness step must turn sounds down, and the
-  output needs a limiter for big rows.
-- **Sample rate changes.** Notes are made for the current sound card rate. If it
-  changes while playing (for example, new headphones), they need making again.
+- Machines decide each note 4 steps (half a second) early, so the sound is on time and
+  the Murmur hits the string exactly when you hear it. The picture follows
+  `heard_frame()`, not the frame rate.
+- `SoundBank` brings every sound to the same loudness, then applies the sound map's
+  volume. A limiter on the output stops big rows from distorting.
+- Each machine's volume and direction update every frame, even for notes still ringing.
+- If the sound device changes its sample rate, the clock carries on from the same place
+  and the notes are made again.

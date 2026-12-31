@@ -68,9 +68,9 @@ func toggle_stats() -> void:
 	_stats.visible = not _stats.visible
 
 
-func say(text: String) -> void:
+func say(text: String, seconds := 2.0) -> void:
 	_message.text = text
-	_message_left = 2.0
+	_message_left = seconds
 
 
 func refresh(slot: int, tool: BuildTool, carried: int, prompt: String, stats: String) -> void:

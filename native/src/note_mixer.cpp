@@ -85,9 +85,31 @@ void MixerCore::mix(AudioFrame *r_out, int p_frames) {
 		const int64_t count = MIN((int64_t)p_frames - offset, length - voice.cursor);
 		const AudioFrame *src = voice.sample->frames.data() + voice.cursor;
 		AudioFrame *dst = r_out + offset;
-		for (int64_t i = 0; i < count; i++) {
-			dst[i].left += src[i].left * voice.left;
-			dst[i].right += src[i].right * voice.right;
+		if (voice.emitter < 0) {
+			for (int64_t i = 0; i < count; i++) {
+				dst[i].left += src[i].left * voice.left;
+				dst[i].right += src[i].right * voice.right;
+			}
+		} else {
+			// Glide to the emitter's new volume over this chunk, so moving never clicks.
+			const float target_left = emitter_left[voice.emitter].load(std::memory_order_relaxed);
+			const float target_right = emitter_right[voice.emitter].load(std::memory_order_relaxed);
+			if (voice.cursor == 0) {
+				voice.emitter_left = target_left;
+				voice.emitter_right = target_right;
+			}
+			float left = voice.emitter_left * voice.left;
+			float right = voice.emitter_right * voice.right;
+			const float step_left = (target_left * voice.left - left) / p_frames;
+			const float step_right = (target_right * voice.right - right) / p_frames;
+			for (int64_t i = 0; i < count; i++) {
+				dst[i].left += src[i].left * left;
+				dst[i].right += src[i].right * right;
+				left += step_left;
+				right += step_right;
+			}
+			voice.emitter_left = target_left;
+			voice.emitter_right = target_right;
 		}
 		voice.cursor += count;
 		if (voice.cursor >= length) {
@@ -154,7 +176,8 @@ void NoteMixer::collect_retired() {
 	}
 }
 
-bool NoteMixer::schedule(int64_t p_id, int64_t p_start_frame, float p_left, float p_right) {
+bool NoteMixer::schedule(int64_t p_id, int64_t p_start_frame, float p_left, float p_right, int p_emitter) {
+	ERR_FAIL_COND_V(p_emitter >= MixerCore::MAX_EMITTERS, false);
 	ERR_FAIL_INDEX_V(p_id, (int64_t)samples.size(), false);
 	ERR_FAIL_COND_V_MSG(!samples[p_id], false, "Sample was removed.");
 	MixNote note;
@@ -162,7 +185,31 @@ bool NoteMixer::schedule(int64_t p_id, int64_t p_start_frame, float p_left, floa
 	note.start = p_start_frame;
 	note.left = p_left;
 	note.right = p_right;
+	note.emitter = p_emitter;
 	return core->push(note);
+}
+
+void NoteMixer::set_emitter(int p_emitter, float p_left, float p_right) {
+	ERR_FAIL_INDEX(p_emitter, MixerCore::MAX_EMITTERS);
+	core->emitter_left[p_emitter].store(p_left, std::memory_order_relaxed);
+	core->emitter_right[p_emitter].store(p_right, std::memory_order_relaxed);
+}
+
+Vector2 NoteMixer::measure(const PackedVector2Array &p_frames, int p_mix_rate) {
+	const int64_t window = MAX(1, p_mix_rate / 20);
+	double loudest = 0.0;
+	double sum = 0.0;
+	float peak = 0.0f;
+	const Vector2 *frames = p_frames.ptr();
+	for (int64_t i = 0; i < p_frames.size(); i++) {
+		peak = MAX(peak, MAX(ABS(frames[i].x), ABS(frames[i].y)));
+		sum += frames[i].length_squared() * 0.5;
+		if ((i + 1) % window == 0 || i + 1 == p_frames.size()) {
+			loudest = MAX(loudest, sum / window);
+			sum = 0.0;
+		}
+	}
+	return Vector2(Math::sqrt(loudest), peak);
 }
 
 void NoteMixer::clear_notes() {
@@ -172,7 +219,9 @@ void NoteMixer::clear_notes() {
 void NoteMixer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("add_sample", "frames"), &NoteMixer::add_sample);
 	ClassDB::bind_method(D_METHOD("remove_sample", "id"), &NoteMixer::remove_sample);
-	ClassDB::bind_method(D_METHOD("schedule", "id", "start_frame", "left", "right"), &NoteMixer::schedule, DEFVAL(1.0f), DEFVAL(1.0f));
+	ClassDB::bind_method(D_METHOD("schedule", "id", "start_frame", "left", "right", "emitter"), &NoteMixer::schedule, DEFVAL(1.0f), DEFVAL(1.0f), DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("set_emitter", "emitter", "left", "right"), &NoteMixer::set_emitter);
+	ClassDB::bind_static_method("NoteMixer", D_METHOD("measure", "frames", "mix_rate"), &NoteMixer::measure);
 	ClassDB::bind_method(D_METHOD("clear_notes"), &NoteMixer::clear_notes);
 	ClassDB::bind_method(D_METHOD("get_frames_mixed"), &NoteMixer::get_frames_mixed);
 	ClassDB::bind_method(D_METHOD("get_late_notes"), &NoteMixer::get_late_notes);
