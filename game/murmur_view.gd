@@ -7,6 +7,10 @@ const MOST := 4096
 const NEST_SHOWN := 36
 const BIN_SHOWN := 70
 const FLIGHT_STEPS := 5.0
+## The vat's party: how many are drawn when it's full, and how many per layer.
+const VAT_SHOWN := 240
+const VAT_LAYER := 40
+const VAT_JOIN_STEPS := 7.0
 
 var world: World
 var colors: Array[Color] = []
@@ -53,6 +57,8 @@ func refresh(position_in_steps: float, fraction: float) -> void:
 			_draw_pile(building)
 		elif building is Machine:
 			_draw_machine(building, position_in_steps)
+		elif building is Vat:
+			_draw_vat(building, position_in_steps)
 	_draw_flights(position_in_steps)
 	multimesh.visible_instance_count = _used
 
@@ -91,6 +97,41 @@ func _draw_pile(bin: Building) -> void:
 		var out := Vector3(sin(angle), 0, cos(angle))
 		var hop := absf(sin((_beat + (n % 3) * 0.33) * PI)) * 0.06
 		_add(bin.pos + out * 0.58 * sqrt((n % 14 + 0.5) / 14.0) + Vector3.UP * (0.55 + layer * 0.2 + hop), out, 1.0, bin.store[i])
+
+
+## Everyone hops and circles on the beat. Newcomers dive in from their pipe.
+func _draw_vat(vat: Vat, now: float) -> void:
+	if vat.is_goal_hidden(world) and now < vat.show_start + Vat.RAISED:
+		return
+	var place := Transform3D(Basis(Vector3.UP, vat.yaw), vat.pos)
+	var settled := vat.store.size()
+	while settled > 0 and now - vat.joined[settled - 1] < VAT_JOIN_STEPS:
+		settled -= 1
+	var goal := world.goal()
+	var shown := settled if goal <= VAT_SHOWN else ceili(float(settled) * VAT_SHOWN / goal)
+	shown = mini(shown, mini(settled, VAT_SHOWN))
+	var excited := vat.showing and now >= vat.show_start and now < vat.show_start + Vat.SQUISH
+	# The lid can come down on them.
+	var ceiling := VatView.lid_height(vat, now) - 0.2
+	for k in shown:
+		var layer := k / VAT_LAYER
+		var angle := k * 2.39996 + _beat * (0.16 if layer % 2 == 0 else -0.16)
+		var radius := 1.85 * sqrt((k % VAT_LAYER + 0.5) / VAT_LAYER)
+		var out := Vector3(sin(angle), 0, cos(angle))
+		var hop := absf(sin((_beat * (2.0 if excited else 1.0) + (k % 2) * 0.5) * PI)) * 0.24
+		var spin := out.rotated(Vector3.UP, _beat * PI) if k % 4 == 0 else out
+		var height := minf(0.8 + layer * 0.45 + hop, ceiling + (k % 7) * 0.01)
+		_add(place * (out * radius + Vector3.UP * height), place.basis * spin, 1.15, vat.store[k])
+	var top := 0.9 + ceilf(shown / float(VAT_LAYER)) * 0.45
+	for k in range(settled, mini(vat.store.size(), settled + 200)):
+		var t := clampf((now - vat.joined[k]) / VAT_JOIN_STEPS, 0.0, 1.0)
+		var door: Dictionary = Building.ports_of(vat.kind)[vat.doors[k]]
+		var angle := vat.joined[k] * 2.39996 + k
+		var land := Vector3(sin(angle), 0, cos(angle)) * 1.2 + Vector3.UP * top
+		var from: Vector3 = door.pos - door.dir * 0.7
+		var at := from.lerp(land, t) + Vector3.UP * sin(t * PI) * 1.1
+		at.y = minf(at.y, ceiling)
+		_add(place * at, place.basis * -door.dir.rotated(Vector3.UP, t * TAU), 1.0 + t * 0.15, vat.store[k])
 
 
 ## Matches the string machine models: tube on the left, string in the middle,

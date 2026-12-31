@@ -27,10 +27,9 @@ func _play() -> void:
 		_request({"type": "place", "kind": "strings_alto", "pos": Vector3(6 + i * 2, 0, 10), "yaw": 0.0})
 		ids.append(world.buildings.keys()[-1])
 	check(world.buildings[ids[0]].row.size() == 5, "five machines in a row")
-	_request({"type": "place", "kind": "bin", "pos": Vector3(18, 0, 14), "yaw": 0.0})
+	_request({"type": "place", "kind": "vat", "pos": Vector3(22, 0, 14), "yaw": 0.0})
 	_request({"type": "connect", "from": [vacuum, 0], "to": [ids[0], 1]})
-	_request({"type": "connect", "from": [ids[4], 2], "to": [_find("bin"), 0]})
-	world.buildings[_find("bin")].buffer = 5000
+	_request({"type": "connect", "from": [ids[4], 2], "to": [_find("vat"), 1]})
 	check(world.pipes.size() == 2, "one pipe in, one pipe out")
 
 	# Edit with the scanner the way a player does: point, hold Q, click.
@@ -46,7 +45,7 @@ func _play() -> void:
 		check(game.editing == ids[i] and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "holding Q edits machine %d" % i)
 		var row := game.hud.scanner.rows[0]
 		await _click_on(row.notes, row.notes.key_rect(TUNE[i][0]))
-		for step in 64:
+		for step in 32:
 			if TUNE[i][1][step % 8 % TUNE[i][1].length()] == "x":
 				await _click_on(row.steps, row.steps.step_rect(step))
 		if i == 3:
@@ -70,7 +69,7 @@ func _play() -> void:
 	check(played[ids[1]].all(func(s: int) -> bool: return s % 4 == 0) and played[ids[2]].all(func(s: int) -> bool: return s % 4 == 2), "each on its own rhythm")
 	check(game.music.dropped == 0 and game.engine.mixer.get_late_notes() == 0, "no late or dropped notes")
 	check(game.engine.mixer.get_active_voices() > 0, "sound is coming out")
-	check(world.buildings[_find("bin")].store.size() > 10, "colorful Murmurs reach the bin")
+	check(world.vat().store.size() + world.squished > 10, "colorful Murmurs reach the vat")
 
 	_stand(Vector3(8, 0, 17), Vector3(8, 1.4, 10))
 	await _frames(3)
@@ -105,7 +104,7 @@ func _check_sequencer(ids: Array[int]) -> void:
 	await _frames(3)
 	var row := game.hud.scanner.rows[0]
 	await _click_on(row.pattern_button, Rect2(Vector2.ZERO, row.pattern_button.size))
-	check(row.viewing == 1 and row.steps.steps.count(0) == 64, "the A button flips to an empty B")
+	check(row.viewing == 1 and row.steps.steps.count(0) == 32, "the A button flips to an empty B")
 	check(Pattern.cycle_bars(machine.patterns) == 4, "looking at an empty B changes nothing")
 	# Drag across a bar, then erase one step.
 	await _drag(row.steps, row.steps.step_rect(0).get_center(), row.steps.step_rect(7).get_center(), MOUSE_BUTTON_LEFT)

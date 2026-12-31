@@ -44,10 +44,7 @@ func _play() -> void:
 	var vacuum := _find("vacuum")
 	check(vacuum != 0, "vacuum placed beside the nest")
 
-	_choose(game, "bin")
-	_stand(Vector3(5, 0, 8), Vector3(0, 0, 13))
-	await _frames(3)
-	await _click()
+	game.session.request({"type": "place", "kind": "bin", "pos": Vector3(0, 0, 13), "yaw": 0.0})
 	var bin := _find("bin")
 	check(bin != 0, "bin placed")
 

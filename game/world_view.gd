@@ -53,6 +53,13 @@ func refresh(position_in_steps: float, fraction: float) -> void:
 			_set_text(node.get_node("Above"), building.status(world))
 			var since := maxf(position_in_steps - building.last_hit, 0.0)
 			node.get_node("String").set_instance_shader_parameter("shake", 0.12 * exp(-since / 2.5))
+		elif building is Vat:
+			var parts: VatView = node.get_node("Parts")
+			parts.refresh(position_in_steps)
+			_set_text(node.get_node("Above"), parts.above_text(position_in_steps))
+			# Clear of the bottle.
+			node.get_node("Above").position.y = 8.3 if building.showing else 7.0
+			node.get_node("Above").font_size = 420 if building.is_goal_hidden(world) else 160
 		elif building.kind == "bin":
 			_set_text(node.get_node("Above"), "%d / %d" % [building.store.size(), building.buffer])
 
@@ -88,6 +95,9 @@ func scan(id: int) -> String:
 	if building is Vacuum:
 		var status: String = building.status(world)
 		return "%s\nImporting %d per bar      Exporting %d per bar%s" % [title, building.imports.per_bar(), building.exports.per_bar(), "\n" + status if status else ""]
+	if building is Vat:
+		return "%s\n%s\nIn %d per bar%s" % [title, "Working on it..." if building.is_goal_hidden(world) else VatView.goal_text(world, building), building.imports.per_bar(),
+			"      Bottles shipped: %d" % world.bottles if world.revealed else ""]
 	var coming := 0
 	var going := 0
 	for pipe_id in building.pipes:
@@ -150,6 +160,12 @@ func _add_building(building: Building) -> void:
 		building.imported.connect(func(look: int) -> void:
 			var start := nest.pos + Vector3(randf_range(-0.7, 0.7), 1.0, randf_range(-0.7, 0.7))
 			murmurs.fly(start, mouth, look, world.step))
+	if building is Vat:
+		var parts := VatView.new(world, building, _pipe_material, _label("Shipped", Vector3(0, 6.0, 0), 0.0, 40, true))
+		parts.name = "Parts"
+		node.add_child(parts)
+		node.get_node("Above").position.y = 7.0
+		node.get_node("Above").font_size = 160
 	if building is Machine:
 		_add_machine_parts(node, building.kind)
 	add_child(node)

@@ -11,6 +11,10 @@ signal pipe_added(pipe: Pipe)
 signal pipe_removed(pipe: Pipe)
 ## A machine will play this note. The step is still a little way off.
 signal note_decided(machine: Machine, step: int, midi_note: int, length: int)
+## The vat will make this sound. Also a little way off.
+signal cue_decided(vat: Vat, step: int, cue: String)
+## "squish", "launch" or "done", as it happens. count is how many were squished.
+signal show_moment(vat: Vat, moment: String, count: int)
 
 var clock: WorldClock
 var step: int = 0
@@ -19,6 +23,14 @@ var pipes: Dictionary[int, Pipe] = {}
 ## Murmurs each player carries, by player id.
 var carried: Dictionary[int, Array] = {}
 var inventories: Dictionary[int, Inventory] = {}
+## How many vat goals have been met.
+var goals_met: int = 0
+## Whether the players know what the vat does. Nothing they can read may give it
+## away before this is true.
+var revealed := false
+## Murmurs squished so far, and bottles sent off world.
+var squished: int = 0
+var bottles: int = 0
 var rng := RandomNumberGenerator.new()
 var _next_id: int = 1
 
@@ -51,6 +63,29 @@ func tick() -> void:
 	var wait: int = Tuning.value("fallback", "bars_per_respawn") * clock.steps_per_bar()
 	if step % wait == 0:
 		_respawn_if_stuck()
+
+
+# The vat
+
+func goal() -> int:
+	var goals: Array = Tuning.value("vat", "goals")
+	if goals_met < goals.size():
+		return goals[goals_met]
+	return roundi(goals[-1] * pow(Tuning.value("vat", "goal_growth"), goals_met - goals.size() + 1))
+
+
+func finish_goal(count: int) -> void:
+	goals_met += 1
+	squished += count
+	revealed = true
+
+
+## The vat, or null if nobody has built one.
+func vat() -> Vat:
+	for building: Building in buildings.values():
+		if building is Vat:
+			return building
+	return null
 
 
 # Looks: greys are numbered first, then colorful ones.
@@ -93,6 +128,12 @@ func _carry_out(player: int, command: Dictionary) -> Dictionary:
 		"open_editor": return _open_editor(player, command.id)
 		"close_editor": return _close_editor(player, command.id)
 		"move_item": return _done() if inventories[player].swap(command.from, command.to) else _fail("No such slot")
+		"debug_fill_vat":
+			if not vat():
+				return _fail("Build the vat first")
+			while vat().store.size() < goal() - command.short:
+				vat().accept(self, random_color())
+			return _done()
 		"debug_set_nests":
 			for building: Building in buildings.values():
 				if building is Nest:
@@ -105,6 +146,8 @@ func _carry_out(player: int, command: Dictionary) -> Dictionary:
 func placement_error(kind: String, pos: Vector3, yaw: float) -> String:
 	if not Tuning.building(kind, "buildable", false):
 		return "That can't be built"
+	if kind == "vat" and vat():
+		return "There's already a vat"
 	var half: float = Tuning.map("half_size")
 	if absf(pos.x) > half or absf(pos.z) > half:
 		return "Outside the map"
@@ -194,6 +237,8 @@ func _remove(player: int, id: int) -> Dictionary:
 	var building := buildings[id]
 	if not Tuning.building(building.kind, "buildable", false):
 		return _fail("That can't be removed")
+	if building is Vat and building.showing:
+		return _fail("Not right now!")
 	for pipe_id in building.pipes.duplicate():
 		if pipe_id:
 			_remove_pipe(player, pipes[pipe_id])
@@ -330,6 +375,8 @@ func _add_building(kind: String, pos: Vector3, yaw: float) -> Building:
 		building.nest_id = _nest_beside(pos, yaw)
 		building.imports = RateMeter.new(clock.steps_per_bar())
 		building.exports = RateMeter.new(clock.steps_per_bar())
+	if building is Vat:
+		building.imports = RateMeter.new(clock.steps_per_bar())
 	if building is Machine:
 		building.setup(clock)
 	buildings[building.id] = building

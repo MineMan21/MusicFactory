@@ -159,7 +159,7 @@ func _pipe(world: World, from: int, from_port: int, to: int, to_port: int) -> in
 
 
 func _count_all(world: World) -> int:
-	var total := 0
+	var total := world.squished
 	for building: Building in world.buildings.values():
 		total += building.contents().size()
 		if building is Nest:
@@ -272,7 +272,7 @@ func test_no_murmurs_lost_or_duplicated() -> void:
 		var id: int = ids[random.randi() % ids.size()]
 		var spot := Vector3(random.randf_range(-12, 12), 0, random.randf_range(-12, 12))
 		var command: Dictionary = [
-			{"type": "place", "kind": ["vacuum", "junction", "bin", "strings_alto"][random.randi() % 4], "pos": spot, "yaw": random.randf() * TAU},
+			{"type": "place", "kind": ["vacuum", "junction", "vat", "strings_alto", "bin"][random.randi() % 5], "pos": spot, "yaw": random.randf() * TAU},
 			{"type": "connect", "from": [id, random.randi() % 4], "to": [ids[random.randi() % ids.size()], random.randi() % 4]},
 			{"type": "place", "kind": "strings_bass", "pos": spot.snappedf(2.0), "yaw": 0.0},
 			{"type": "set_pattern", "id": id, "pattern": 0, "steps": _steps("x."), "bars": 4},
@@ -314,7 +314,7 @@ func test_nest_fallback() -> void:
 
 func _steps(text: String) -> PackedInt32Array:
 	var steps := PackedInt32Array()
-	for i in 64:
+	for i in int(Tuning.value("sequence", "bars")) * 16:
 		steps.append(int(text[i % text.length()] == "x"))
 	return steps
 
@@ -533,7 +533,7 @@ func test_sound_map() -> void:
 	var rate := int(AudioServer.get_mix_rate())
 	bank = SoundBank.new(NoteMixer.new(), _sound_folder("[strings_alto]\nwavs={\"A3\": \"a3.wav\"}\n[strings_bass]\nsoundfont=\"good.sf2\"\npreset=46\nvolume=0.5"))
 	bank.reload(rate)
-	check(bank.problems.is_empty(), "swapping sounds needs only the map: %s" % [bank.problems])
+	check(not bank.problems.any(func(p: String) -> bool: return "strings" in p), "swapping sounds needs only the map: %s" % [bank.problems])
 	check(absf(_pitch(bank._render("strings_alto", 57, 0.125), rate, 220.0) - 220.0) < 3.0, "a recording plays at its own pitch")
 	check(absf(_pitch(bank._render("strings_alto", 64, 0.125), rate, 329.6) - 329.6) < 5.0, "and is shifted for other notes")
 	var alto := NoteMixer.measure(bank._render("strings_alto", 63, 0.125), rate).x * bank.volume("strings_alto")
@@ -590,3 +590,84 @@ func test_put_finds_one_that_fits() -> void:
 	var machine := _machine(world, Vector3(10, 0, 0), "x...")
 	world.carried[1] = [0, world.random_color()]
 	check(world.apply(1, {"type": "put", "id": machine.id}).ok and machine.store == [0], "skips colorful ones when feeding a machine")
+
+
+func _colorful(count: int) -> Array:
+	return range(count).map(func(i: int) -> int: return 6 + i % 12)
+
+
+func test_vat_goal_and_show() -> void:
+	var world := _world()
+	var id := _put_building(world, "vat", Vector3(20, 0, 0))
+	var vat := world.vat()
+	check(vat.id == id and world.placement_error("vat", Vector3(-20, 0, 0), 0.0) != "", "one vat at a time")
+	world.carried[1] = [0]
+	check(not world.apply(1, {"type": "put", "id": id}).ok, "greys can't join")
+	var moments := []
+	var cues := []
+	world.show_moment.connect(func(_v: Vat, moment: String, count: int) -> void: moments.append([moment, world.step, count]))
+	world.cue_decided.connect(func(_v: Vat, step: int, cue: String) -> void: cues.append([cue, step, step - world.step]))
+	for i in 5:
+		world.tick()
+	world.carried[1] = _colorful(200)
+	for i in 199:
+		world.apply(1, {"type": "put", "id": id})
+	_run(world, 3)
+	check(moments.is_empty() and cues.is_empty() and not world.revealed, "nothing happens one short of the goal")
+	world.apply(1, {"type": "put", "id": id})
+	world.tick()
+	check(vat.showing and vat.show_start % 16 == 0 and not world.apply(1, {"type": "remove", "id": id}).ok, "the show starts on a bar, and can't be interrupted")
+	world.carried[1] = _colorful(3)
+	world.apply(1, {"type": "put", "id": id})
+	while moments.is_empty():
+		check(not world.revealed, "secret until the squish") if world.step % 16 == 0 else null
+		world.tick()
+	check(moments[0][0] == "squish" and moments[0][1] % 16 == 0 and moments[0][2] == 201, "squished all at once, on the first beat of a bar")
+	check(world.revealed and vat.store.is_empty() and world.squished == 201 and world.goal() == 500, "revealed, and a bigger goal")
+	for i in 2:
+		check(world.apply(1, {"type": "put", "id": id}).ok, "still takes arrivals during the show")
+	check(vat.is_goal_hidden(world) and world.bottles == 0, "new goal is a surprise until the launch is over")
+	_run(world, 5)
+	check(moments.map(func(m: Array) -> String: return m[0]) == ["squish", "launch", "done"] and world.bottles == 1, "launched once")
+	check(cues.size() == 7 and cues.all(func(c: Array) -> bool: return c[2] == 4 and c[1] % 4 == 0), "every sound is announced early and lands on a beat")
+	check(vat.store.size() == 2 and not vat.showing, "arrivals count towards the next goal")
+	check(world.apply(1, {"type": "remove", "id": id}).ok and world.carried[1].size() == 2, "removing it gives them back")
+
+
+func test_vat_goals_keep_growing() -> void:
+	var world := _world()
+	var last := 0
+	for i in 12:
+		check(world.goal() > last, "goal %d is bigger" % i)
+		last = world.goal()
+		world.goals_met += 1
+
+
+func test_grey_blocks_the_vat_and_says_why() -> void:
+	var world := _world()
+	var vat := _put_building(world, "vat", Vector3(20, 0, 0))
+	var junction := _put_building(world, "junction", Vector3(20, 0, 8))
+	_pipe(world, junction, 2, vat, 3)
+	world.buildings[junction].store.append_array([7, 0, 8])
+	_run(world, 2)
+	check(world.vat().store == [7] and world.vat().status(world).begins_with("Only colorful"), "a grey waits at the door")
+
+
+## Nothing a player can read may give the surprise away.
+func test_no_spoilers_before_the_reveal() -> void:
+	var banned := RegEx.create_from_string("(?i)sauce|squish|recycl|teriyaki|bottle")
+	var texts := [Controls.HELP]
+	for kind in Tuning.building_kinds():
+		texts.append(Tuning.building(kind, "name"))
+	var world := _world()
+	var id := _put_building(world, "vat", Vector3(20, 0, 0))
+	var view := WorldView.new()
+	view.world = world
+	texts.append_array([view.scan(id), view.describe(id), VatView.goal_text(world, world.vat()), world.apply(1, {"type": "place", "kind": "vat", "pos": Vector3.ZERO, "yaw": 0.0}).error])
+	world.vat().showing = true
+	texts.append(world.apply(1, {"type": "remove", "id": id}).error)
+	check(texts.all(func(text: String) -> bool: return banned.search(text) == null), "no spoilers")
+	check(VatView.goal_text(world, world.vat()) == "Fill the vat: 0 / 200 Murmurs", "goal wording")
+	view.murmurs.free()
+	view.confetti.free()
+	view.free()

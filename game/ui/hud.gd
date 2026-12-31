@@ -14,6 +14,8 @@ var _cross := UiStyle.text(30, true)
 var _prompt := UiStyle.text(20, true)
 var _message := UiStyle.text(22, true)
 var _stats := UiStyle.text(16)
+var _goal := UiStyle.card()
+var _goal_text := UiStyle.text(24)
 var _help := UiStyle.card()
 var _message_left := 0.0
 var _name_left := 0.0
@@ -53,6 +55,8 @@ func _ready() -> void:
 	bottom.add_child(_bar)
 	_pin(root, bottom, Vector2(0.5, 1.0), Vector2(0, -14))
 
+	_goal.add_child(_goal_text)
+	_pin(root, _goal, Vector2(0.5, 0.0), Vector2(0, 14))
 	_pin(root, _stats, Vector2(1.0, 0.0), Vector2(-18, 14))
 	_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_stats.visible = false
@@ -81,6 +85,14 @@ func toggle_stats() -> void:
 func say(text: String, seconds := 2.0) -> void:
 	_message.text = text
 	_message_left = seconds
+
+
+## "" hides it.
+func show_goal(text: String) -> void:
+	_goal.visible = text != ""
+	if _goal_text.text != text:
+		_goal_text.text = text
+		_goal.reset_size()
 
 
 func refresh(items: Array[String], counts: Dictionary, selected: int, tool: BuildTool, prompt: String, stats: String) -> void:

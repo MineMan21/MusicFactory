@@ -38,6 +38,7 @@ func _ready() -> void:
 	add_child(session)
 	session.start_host(world)
 	session.answered.connect(_on_answered)
+	world.show_moment.connect(_on_show_moment)
 	add_child(music)
 	music.start(engine, world)
 	_make_scenery()
@@ -63,6 +64,8 @@ func _process(delta: float) -> void:
 	var now := clock.position_at_frame(engine.heard_frame())
 	while now >= world.step + 1:
 		world.tick()
+	var vat := world.vat()
+	hud.show_goal("" if vat and vat.is_goal_hidden(world) else VatView.goal_text(world, vat))
 	view.refresh(now, clampf(now - world.step, 0.0, 1.0))
 
 	var looking_at := player.look_at_world()
@@ -129,6 +132,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("debug_refill"):
 		session.request({"type": "debug_set_nests", "count": Tuning.map("nests")[0].count})
 		hud.say("Nests refilled (testing)")
+	elif event.is_action_pressed("debug_vat"):
+		session.request({"type": "debug_fill_vat", "short": 10})
 	elif event.is_action_pressed("debug_empty"):
 		session.request({"type": "debug_set_nests", "count": 0})
 		hud.say("Nests emptied (testing)")
@@ -145,6 +150,8 @@ func _update_menus(target: int) -> void:
 	if want_inventory != hud.inventory.visible:
 		hud.inventory.open(want_inventory)
 	var want_edit := Input.is_action_pressed("edit") and held_id() == "scanner" and not want_inventory
+	if Input.is_action_just_pressed("edit") and held_id() == "scanner" and not want_inventory:
+		held_item.rattle()
 	if not Input.is_action_pressed("edit"):
 		_edit_refused = false
 	if editing and (not want_edit or not world.buildings.has(editing)):
@@ -243,11 +250,17 @@ func _on_answered(command: Dictionary, result: Dictionary) -> void:
 	if command.type == "open_editor":
 		if result.ok:
 			editing = command.id
-			held_item.rattle()
 		else:
 			_edit_refused = true
 	if not result.ok:
 		hud.say(result.error)
+
+
+func _on_show_moment(_vat: Vat, moment: String, count: int) -> void:
+	match moment:
+		"squish": hud.say("SQUISH! %d %s became teriyaki sauce" % [count, Tuning.creatures(count)], 4.5)
+		"launch": hud.say("Off to space!", 3.0)
+		"done": hud.say("A bigger goal!", 3.0)
 
 
 func _make_scenery() -> void:

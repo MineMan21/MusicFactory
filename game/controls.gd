@@ -10,7 +10,7 @@ const KEYS := {
 	"slot_1": KEY_1, "slot_2": KEY_2, "slot_3": KEY_3, "slot_4": KEY_4, "slot_5": KEY_5,
 	"slot_6": KEY_6, "slot_7": KEY_7, "slot_8": KEY_8, "slot_9": KEY_9,
 	"reload_sounds": KEY_P,
-	"help": KEY_F1, "stats": KEY_F3, "debug_refill": KEY_K, "debug_empty": KEY_L,
+	"help": KEY_F1, "stats": KEY_F3, "debug_refill": KEY_K, "debug_empty": KEY_L, "debug_vat": KEY_O,
 }
 const HELP := """WASD  move      Shift  run      Space  jump
 1 to 9  hotbar      Hold Tab  inventory
@@ -20,7 +20,8 @@ Build tool:  Wheel  choose      Click  place
 R  turn      Ctrl  snap to grid      X  remove
 Right click  cancel a pipe
 Esc  free the mouse      F1  hide this      F3  stats
-Testing:  K  refill nests      L  empty nests      P  reload sounds"""
+Testing:  K  refill nests      L  empty nests
+O  nearly fill the vat      P  reload sounds"""
 
 
 static func setup() -> void:

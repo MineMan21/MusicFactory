@@ -25,6 +25,7 @@ func start(p_engine: AudioEngine, p_world: World) -> void:
 	for i in range(1023, -1, -1):
 		_free_slots.append(i)
 	world.note_decided.connect(_play)
+	world.cue_decided.connect(_play_cue)
 	world.building_removed.connect(func(building: Building) -> void:
 		if _slots.has(building.id):
 			_free_slots.push_front(_slots[building.id])
@@ -34,7 +35,7 @@ func start(p_engine: AudioEngine, p_world: World) -> void:
 ## Call every frame with the player's camera.
 func listen_from(ears: Transform3D) -> void:
 	for id: int in world.buildings:
-		if world.buildings[id] is Machine:
+		if world.buildings[id] is Machine or world.buildings[id] is Vat:
 			_place(id, ears)
 
 
@@ -59,10 +60,17 @@ func _place(id: int, ears: Transform3D) -> void:
 
 
 func _play(machine: Machine, step: int, midi: int, length: int) -> void:
+	_schedule(machine, step, bank.sample(machine.kind, midi, length * world.clock.seconds_per_step()))
+
+
+func _play_cue(vat: Vat, step: int, cue: String) -> void:
+	_schedule(vat, step, bank.effect(vat.kind, cue))
+
+
+func _schedule(building: Building, step: int, sample: int) -> void:
 	var frame := world.clock.frame_at_step(step)
 	if frame < engine.frames_mixed():
 		dropped += 1
 		return
-	var gain := bank.volume(machine.kind)
-	var id := bank.sample(machine.kind, midi, length * world.clock.seconds_per_step())
-	engine.mixer.schedule(id, frame, gain, gain, _slots.get(machine.id, -1))
+	var gain := bank.volume(building.kind)
+	engine.mixer.schedule(sample, frame, gain, gain, _slots.get(building.id, -1))

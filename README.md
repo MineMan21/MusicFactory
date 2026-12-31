@@ -3,7 +3,7 @@
 A first-person factory game where the factory makes music. The full design is in
 `murmurs-claude-code-prompt.md`.
 
-**Status:** Milestone 2, part 3 of 3 (the scanner). The vat, Milestone 3, comes next.
+**Status:** Milestone 3 (the vat). Co-op and saving come next.
 
 ## Running it
 
@@ -21,9 +21,9 @@ Press **2** for the build tool, and use the **mouse wheel** to choose what to bu
 1. Place a **vacuum** beside the nest. It turns to face the nest by itself.
 2. Hold **Ctrl** and place some **alto strings** and **bass strings** side by side.
    Touching machines link into a row and share one supply line and one exit line.
-3. Place a **test bin** a little way off.
+3. Place the **vat** a little way off. It only lets colorful ones in.
 4. Choose **pipe** and connect the vacuum to a green ring at the end of the row, and a
-   pink ring to the bin.
+   pink ring to the vat. Then fill the vat!
 5. Press **1** for the scanner and look at a machine to read it. Hold **Q** to edit:
    click its note, then click or drag on the steps. Let go of Q when you're done.
 
@@ -66,7 +66,8 @@ This one opens a window and plays the game by itself:
 godot --path . res://tests/play/play_test.tscn
 ```
 
-`music_test.tscn` in the same folder builds a small factory and plays a tune.
+In the same folder, `music_test.tscn` builds a small factory and plays a tune, and
+`vat_test.tscn` fills the vat.
 
 ## Where things are
 

@@ -29,7 +29,7 @@ var _target := []
 
 func _init() -> void:
 	for kind in Tuning.building_kinds():
-		if Tuning.building(kind, "buildable"):
+		if Tuning.building(kind, "buildable") and Tuning.building(kind, "offered", true):
 			choices.append(kind)
 	choices.insert(1, "pipe")
 	_ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

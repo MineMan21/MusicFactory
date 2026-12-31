@@ -208,6 +208,27 @@ def models():
             stub("port 1", MINT, 0.7, "z"), stub("port 2", MINT, 0.7, "x"),
             stub("port 3", MINT, 0.7, "-z"), stub("port 4", MINT, 0.7, "-x"),
         ],
+        # The lid, glass, sauce and bottle are separate, so the game can move them.
+        "vat": [
+            lathe("base", SKY, [(2.6, 0.0), (2.6, 0.45), (2.4, 0.6), (0.0, 0.6)], 36),
+            lathe("rim", YELLOW, [(2.17, 4.0), (2.32, 4.0), (2.32, 4.2), (2.17, 4.2), (2.17, 4.0)], 36),
+            *[lathe(f"post {i + 1}", LILAC, [(0.07, 0.6), (0.07, 5.3), (0.16, 5.35), (0.16, 5.5), (0.0, 5.6)], 10,
+                    (math.sin(a) * 2.42, 0, math.cos(a) * 2.42)) for i, a in enumerate(math.pi / 4 + math.pi / 2 * k for k in range(4))],
+            *[lathe(f"entrance {i + 1}", MINT, [(0.27, 2.16), (0.27, 2.88), (0.36, 2.88), (0.36, 3.0), (0.27, 3.0)], 16, (0, 1, 0), axis)
+              for i, axis in enumerate(["-z", "-x", "x", "z"])],
+        ],
+        "vat_lid": [
+            lathe("underside", CREAM, [(0.0, 0.0), (2.0, 0.0)], 32),
+            lathe("edge", YELLOW, [(2.0, 0.0), (2.08, 0.05), (2.08, 0.25), (1.95, 0.3)], 32),
+            lathe("lower roof", PINK, [(1.95, 0.3), (1.25, 0.65)], 32),
+            lathe("upper roof", CREAM, [(1.25, 0.65), (0.6, 0.95)], 32),
+            lathe("top", PINK, [(0.6, 0.95), (0.55, 1.0), (0.0, 1.0)], 24),
+        ],
+        "sauce_bottle": [
+            lathe("body", (140, 78, 48), [(0.0, 0.0), (0.4, 0.0), (0.44, 0.08), (0.44, 1.0), (0.36, 1.2), (0.16, 1.42), (0.15, 1.65)], 20),
+            lathe("label", CREAM, [(0.45, 0.25), (0.455, 0.27), (0.455, 0.83), (0.45, 0.85)], 20),
+            lathe("cap", (226, 88, 88), [(0.2, 1.62), (0.2, 1.85), (0.1, 1.95), (0.0, 1.95)], 16),
+        ],
         "bin": [
             lathe("tub", MINT, [(0.0, 0.05), (0.75, 0.05), (0.85, 1.2), (0.93, 1.25), (0.93, 1.35), (0.82, 1.35), (0.74, 0.4), (0.0, 0.4)], 24),
             stub("entrance", YELLOW, 1.0, "-z"),

@@ -20,6 +20,7 @@ static func create(p_kind: String) -> Building:
 	match Tuning.building(p_kind, "role", p_kind):
 		"nest": building = Nest.new()
 		"vacuum": building = Vacuum.new()
+		"vat": building = Vat.new()
 		"machine": building = Machine.new()
 		_: building = Building.new()
 	building.kind = p_kind

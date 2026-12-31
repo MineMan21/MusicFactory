@@ -41,6 +41,8 @@ func reload(p_mix_rate: int) -> void:
 	_map = ConfigFile.new()
 	if _map.load(folder + "sound_map.cfg") != OK:
 		_problem("sound_map.cfg is missing or has a typo")
+	for cue: String in Vat.CUES.values():
+		effect("vat", cue)
 	for kind in Tuning.building_kinds():
 		if Tuning.building(kind, "role", "") != "machine":
 			continue
@@ -55,6 +57,22 @@ func sample(kind: String, midi: int, hold_seconds: float) -> int:
 	var key := "%s/%d/%d" % [kind, midi, roundi(hold_seconds * 1000)]
 	if not _samples.has(key):
 		_samples[key] = mixer.add_sample(_render(kind, midi, hold_seconds))
+	return _samples[key]
+
+
+## Sample id for a sound that isn't a note, such as vat/squish.
+func effect(section: String, cue: String) -> int:
+	var key := "%s/%s" % [section, cue]
+	if not _samples.has(key):
+		var frames := PackedVector2Array()
+		if _map.has_section_key(section, cue):
+			var wav := _open(str(_map.get_value(section, cue)), section) as AudioStreamWAV
+			if wav:
+				frames = _read_wav(wav, 1.0, LONGEST_SECONDS)
+		else:
+			_problem("%s has no %s sound in sound_map.cfg" % [section, cue])
+		_samples[key] = mixer.add_sample(frames if not frames.is_empty() else _placeholder(60))
+		_volumes[section] = float(_map.get_value(section, "volume", 1.0))
 	return _samples[key]
 
 
@@ -120,13 +138,17 @@ func _render_wav(kind: String, midi: int, hold: float) -> PackedVector2Array:
 	var wav := _open(file, kind) as AudioStreamWAV
 	if not wav:
 		return PackedVector2Array()
+	return _read_wav(wav, pow(2.0, (midi - nearest) / 12.0), hold)
+
+
+func _read_wav(wav: AudioStreamWAV, ratio: float, hold: float) -> PackedVector2Array:
 	var playback := wav.instantiate_playback()
 	playback.start()
 	var looped := wav.loop_mode != AudioStreamWAV.LOOP_DISABLED
 	var wanted := roundi((hold + FADE_SECONDS if looped else LONGEST_SECONDS) * mix_rate)
 	var frames := PackedVector2Array()
 	while frames.size() < wanted and playback.is_playing():
-		var more := playback.mix_audio(pow(2.0, (midi - nearest) / 12.0), mini(4096, wanted - frames.size()))
+		var more := playback.mix_audio(ratio, mini(4096, wanted - frames.size()))
 		if more.is_empty():
 			break
 		frames.append_array(more)
