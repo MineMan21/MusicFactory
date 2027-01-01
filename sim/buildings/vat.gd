@@ -69,6 +69,6 @@ func is_goal_hidden(world: World) -> bool:
 func status(world: World) -> String:
 	for pipe_id in pipes:
 		var pipe: Pipe = world.pipes.get(pipe_id)
-		if pipe and pipe.has_arrival() and world.is_grey(pipe.looks[0]):
+		if pipe and pipe.has_arrival() and world.is_grey(pipe.front_look()):
 			return "Only colorful %s can join the party" % Tuning.creatures()
 	return ""

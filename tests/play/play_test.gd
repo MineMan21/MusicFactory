@@ -85,7 +85,7 @@ func _play() -> void:
 
 	_key(KEY_2, true)
 	_key(KEY_2, false)
-	var inside: int = world.pipes.values()[0].looks.size()
+	var inside: int = world.pipes.values()[0].size()
 	var before := game.session.carried().size()
 	_stand(Vector3(4, 0, 7), world.pipes.values()[0].path.position_at(2.5))
 	await _frames(3)

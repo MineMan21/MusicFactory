@@ -165,7 +165,7 @@ func _count_all(world: World) -> int:
 		if building is Nest:
 			total += building.count + building.hand_only
 	for pipe: Pipe in world.pipes.values():
-		total += pipe.looks.size()
+		total += pipe.size()
 	for looks: Array in world.carried.values():
 		total += looks.size()
 	return total
@@ -215,16 +215,20 @@ func test_pipe_capacity_and_backing_up() -> void:
 	for i in 16 * 40:
 		while world.buildings[a].store.size() < 8:
 			world.buildings[a].store.append(0)
+		var before := pipe.queue.get_places()
+		var left := pipe.queue.get_taken()
 		world.tick()
+		left = pipe.queue.get_taken() - left
 		top = maxi(top, pipe.meter.per_bar())
-		for k in range(1, pipe.places.size()):
-			ordered = ordered and pipe.places[k - 1] - pipe.places[k] >= pipe.spacing - 0.001
-			ordered = ordered and pipe.places[k] >= pipe.last_places[k] - 0.001
+		var places := pipe.queue.get_places()
+		for k in places.size():
+			ordered = ordered and (k == 0 or places[k - 1] - places[k] >= pipe.spacing - 0.001)
+			ordered = ordered and (k + left >= before.size() or places[k] >= before[k + left] - 0.001)
 	check(top == 40, "a full pipe carries its capacity of 40 per bar, got %d" % top)
 	check(ordered, "nobody overlaps or goes backwards")
 	check(world.buildings[b].store.size() == 200 and pipe.is_backed_up(), "a full end backs the pipe up")
 	var most := int(pipe.path.length / pipe.spacing) + 1
-	check(pipe.looks.size() <= most and pipe.looks.size() >= most - 1, "the pipe is packed, not overfilled")
+	check(pipe.size() <= most and pipe.size() >= most - 1, "the pipe is packed, not overfilled")
 
 
 func test_junction_splits_and_joins_evenly() -> void:
@@ -749,3 +753,39 @@ func test_any_sound_can_have_versions() -> void:
 	check(count.call(func() -> Dictionary: return bank.sample("strings_alto", 57, 0.125)) == 2, "recorded notes have versions, except files used for another note")
 	check(count.call(func() -> Dictionary: return bank.sample("strings_bass", 40, 0.125)) == 2, "soundfonts have versions")
 	check(not bank.problems.any(func(p: String) -> bool: return "strings" in p or "squish" in p), "no complaints: %s" % [bank.problems])
+
+
+func test_only_murmurs_in_view_are_drawn() -> void:
+	var batch := MurmurBatch.new()
+	batch.setup(PackedColorArray([Color.WHITE]), 1)
+	batch.set_detail(5.0, 12.0, 100.0, 20.0, 2, 3)
+	var add := func(at: Vector3) -> void: batch.add(at, Vector3.BACK, 1.0, 0)
+	var counts := func() -> Array:
+		batch.finish()
+		return range(4).map(func(list: int) -> int: return batch.get_count(list))
+	batch.begin(Vector3.ZERO, [] as Array[Plane], 0.0)
+	for z: float in [4.0, 3.0, 2.0, 10.0, 50.0, 99.0, 101.0]:
+		add.call(Vector3(0, 0, z))
+	check(counts.call() == [2, 2, 2, 4], "closest get the most detail, the distant ones none: %s" % [counts.call()])
+	check(batch.get_buffer(0).size() == batch.get_capacity(0) * 16 and is_equal_approx(maxf(batch.get_buffer(0)[11], batch.get_buffer(0)[27]), 3.0), "the nearest two are in the detailed list")
+	# Everything with x above 1 is out of view.
+	batch.begin(Vector3.ZERO, [Plane(Vector3.RIGHT, 1.0)] as Array[Plane], 0.0)
+	for x: float in [0.0, 1.2, 3.0, 50.0]:
+		add.call(Vector3(x, 0, 0))
+	check(counts.call() == [2, 0, 0, 3], "out of view isn't drawn, but may cast a shadow: %s" % [counts.call()])
+	for i in 500:
+		add.call(Vector3(0, 0, 30))
+	check(counts.call()[2] == 500 and batch.get_capacity(2) >= 500, "lists grow as needed")
+
+
+func test_light_murmur_models() -> void:
+	var ball := SphereMesh.new()
+	ball.radius = 0.2
+	ball.height = 0.4
+	var model := ArrayMesh.new()
+	model.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ball.get_mesh_arrays())
+	var faces := func(mesh: Mesh) -> int: return mesh.get_faces().size() / 3
+	check(faces.call(model) > 4000 and faces.call(MurmurModels.lighter(model, 1000)) <= 1000, "a heavy model gets lighter")
+	var simplest := MurmurModels.simplest(model, null)
+	check(faces.call(simplest) == 320, "the simplest model has 320 triangles")
+	check(simplest.get_aabb().size.distance_to(Vector3.ONE * 0.4) < 0.03, "and is the same size")

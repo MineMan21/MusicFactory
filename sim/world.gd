@@ -250,7 +250,7 @@ func _remove(player: int, id: int) -> Dictionary:
 
 
 func _remove_pipe(player: int, pipe: Pipe) -> void:
-	carried[player].append_array(Array(pipe.looks))
+	carried[player].append_array(Array(pipe.looks()))
 	buildings[pipe.from[0]].pipes[pipe.from[1]] = 0
 	buildings[pipe.to[0]].pipes[pipe.to[1]] = 0
 	pipes.erase(pipe.id)
@@ -347,7 +347,7 @@ func usable_greys() -> int:
 	for building: Building in buildings.values():
 		total += building.contents().filter(is_grey).size()
 	for pipe: Pipe in pipes.values():
-		total += Array(pipe.looks).filter(is_grey).size()
+		total += Array(pipe.looks()).filter(is_grey).size()
 	return total
 
 

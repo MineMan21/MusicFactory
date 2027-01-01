@@ -1,4 +1,6 @@
+#include "murmur_batch.h"
 #include "note_mixer.h"
+#include "pipe_queue.h"
 #include "sound_font.h"
 #include "timing_probe.h"
 
@@ -12,6 +14,8 @@ static void init_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
 		GDREGISTER_CLASS(NoteMixer);
 		GDREGISTER_CLASS(NoteMixerPlayback);
+		GDREGISTER_CLASS(PipeQueue);
+		GDREGISTER_CLASS(MurmurBatch);
 		GDREGISTER_CLASS(SoundFont);
 		GDREGISTER_CLASS(TimingProbe);
 	}

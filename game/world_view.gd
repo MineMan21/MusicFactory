@@ -85,7 +85,7 @@ func scan(id: int) -> String:
 		var pipe := world.pipes[id]
 		var info: Dictionary = Tuning.value("pipe", "tiers")[pipe.tier]
 		return "%s\nCarrying %d per bar, up to %d\n%d %s inside%s" % [info.name, pipe.meter.per_bar(), info.capacity_per_bar,
-			pipe.looks.size(), Tuning.creatures(pipe.looks.size()), ". Backed up!" if pipe.is_backed_up() else ""]
+			pipe.size(), Tuning.creatures(pipe.size()), ". Backed up!" if pipe.is_backed_up() else ""]
 	var building: Building = world.buildings.get(id)
 	if not building:
 		return ""

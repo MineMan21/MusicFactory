@@ -54,7 +54,11 @@ static func _join_parts(scene: Node) -> Mesh:
 			return part.mesh
 		for surface in part.mesh.get_surface_count():
 			tool.append_from(part.mesh, surface, place)
-	return tool.commit()
+	# Lighter versions, which Godot picks by itself when the model is far away.
+	var maker := ImporterMesh.new()
+	maker.add_surface(Mesh.PRIMITIVE_TRIANGLES, tool.commit_to_arrays())
+	maker.generate_lods(25, 60, [])
+	return maker.get_mesh()
 
 
 static func material(id: String) -> StandardMaterial3D:
@@ -63,6 +67,8 @@ static func material(id: String) -> StandardMaterial3D:
 		made.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 		made.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT_WRAP
 		made.roughness = 1.0
+		# Show both sides, as Blender does, so inside-out faces aren't see-through.
+		made.cull_mode = BaseMaterial3D.CULL_DISABLED
 		var path := "res://assets/textures/%s/albedo.png" % id
 		if ResourceLoader.exists(path):
 			made.albedo_texture = load(path)

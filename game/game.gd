@@ -84,7 +84,7 @@ func _process(delta: float) -> void:
 	_ground.set_shader_parameter("grid_strength", grid)
 	var greys: int = session.carried().filter(world.is_grey).size()
 	hud.refresh(session.inventory().slots, {"greys": greys, "colorfuls": session.carried().size() - greys}, slot, tool, _prompt(looking_at), "%d FPS\n%d %s drawn\nBar %d\n%d sounds playing\n%d notes dropped" % [
-		Engine.get_frames_per_second(), view.murmurs.multimesh.visible_instance_count, Tuning.creatures(), clock.bar_of_step(world.step) + 1,
+		Engine.get_frames_per_second(), view.murmurs.drawn, Tuning.creatures(), clock.bar_of_step(world.step) + 1,
 		engine.mixer.get_active_voices(), music.dropped])
 
 

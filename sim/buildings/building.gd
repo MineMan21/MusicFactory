@@ -59,7 +59,7 @@ func pull(world: World) -> void:
 	var misses := 0
 	while misses < pipes.size():
 		var pipe: Pipe = world.pipes.get(pipes[_next_in])
-		if pipe and pipe.to[0] == id and pipe.has_arrival() and can_accept(world, pipe.looks[0]):
+		if pipe and pipe.to[0] == id and pipe.has_arrival() and can_accept(world, pipe.front_look()):
 			accept(world, pipe.take())
 			misses = 0
 		else:

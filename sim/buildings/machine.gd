@@ -83,7 +83,7 @@ func pull(world: World) -> void:
 			var hungriest: Machine = null
 			for other_id in row:
 				var other: Machine = world.buildings[other_id]
-				if other.can_accept(world, pipe.looks[0]) and (not hungriest or other._supply() < hungriest._supply()):
+				if other.can_accept(world, pipe.front_look()) and (not hungriest or other._supply() < hungriest._supply()):
 					hungriest = other
 			if not hungriest:
 				break
