@@ -671,3 +671,28 @@ func test_no_spoilers_before_the_reveal() -> void:
 	view.murmurs.free()
 	view.confetti.free()
 	view.free()
+
+
+func test_models_can_be_swapped() -> void:
+	var folder := "user://model_test/"
+	DirAccess.make_dir_recursive_absolute(folder)
+	for file in DirAccess.get_files_at(folder):
+		DirAccess.remove_absolute(folder + file)
+	FileAccess.open(folder + "Scanner.glb", FileAccess.WRITE).store_string("x")
+	FileAccess.open(folder + "Scanner.glb.import", FileAccess.WRITE).store_string("x")
+	check(ModelLibrary.find_model("scanner", folder) == folder + "Scanner.glb", "capital letters don't matter")
+	FileAccess.open(folder + "scanner.glb.import", FileAccess.WRITE).store_string("x")
+	check(ModelLibrary.find_model("scanner", folder) == folder + "Scanner.glb", "what's left of a deleted model is ignored")
+
+	var scene := Node3D.new()
+	for x: float in [-3.0, 5.0]:
+		var part := MeshInstance3D.new()
+		part.mesh = BoxMesh.new()
+		part.position.x = x
+		part.scale = Vector3.ONE * 2.0
+		scene.add_child(part)
+	var box := ModelLibrary._join_parts(scene).get_aabb()
+	check(box.position.is_equal_approx(Vector3(-4, -1, -1)) and box.size.is_equal_approx(Vector3(10, 2, 2)), "every part is used, where it was put")
+	scene.free()
+	for kind in Tuning.building_kinds():
+		check(ModelLibrary.mesh(kind) != null, "%s has a model" % kind)

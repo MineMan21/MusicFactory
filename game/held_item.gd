@@ -2,7 +2,7 @@ class_name HeldItem
 extends Node3D
 ## The item in the player's hand, and the scanner's rattle.
 
-const REST := Vector3(0.34, -0.36, -0.62)
+const REST := Vector3(0.34, -0.25, -0.62)
 
 var _models := {}
 var _held := ""
@@ -28,10 +28,20 @@ func hold(item: String) -> void:
 	if item and Tuning.item(item, "held") and not _models.has(item):
 		var model := ModelLibrary.instance(item)
 		model.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_fit_hand(model, item)
 		add_child(model)
 		_models[item] = model
 	for id: String in _models:
 		_models[id].visible = id == item
+
+
+## Centres the model in the hand at the right size, however it was made.
+func _fit_hand(model: MeshInstance3D, item: String) -> void:
+	var box := model.mesh.get_aabb()
+	var turn: Vector3 = Tuning.item(item, "held_turn")
+	var size: float = Tuning.item(item, "held_size") / maxf(box.get_longest_axis_size(), 0.0001)
+	model.basis = Basis.from_euler(turn * PI / 180.0).scaled(Vector3.ONE * size)
+	model.position = model.basis * -box.get_center()
 
 
 ## The vibraslap's rattle, for when the scanner is used.
