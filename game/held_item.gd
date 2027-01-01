@@ -9,15 +9,23 @@ var _held := ""
 var _raise := 0.0
 var _shake := 0.0
 var _rattle := AudioStreamPlayer.new()
+## The scanner's sounds, from SoundBank.variations().
+var _sounds: Array[Dictionary] = []
+var _last := -1
 
 
 func _init() -> void:
 	position = REST
 	scale = Vector3.ONE * 0.75
-	if ResourceLoader.exists("res://assets/sounds/scanner.wav"):
-		_rattle.stream = load("res://assets/sounds/scanner.wav")
-	_rattle.volume_db = -14.0
 	add_child(_rattle)
+
+
+## Call again after changing sounds or data/items.cfg.
+func setup(bank: SoundBank) -> void:
+	_sounds = bank.variations("scanner", "rattle", 0.25)
+	_last = -1
+	for item: String in _models:
+		_fit_hand(_models[item], item)
 
 
 func hold(item: String) -> void:
@@ -44,9 +52,16 @@ func _fit_hand(model: MeshInstance3D, item: String) -> void:
 	model.position = model.basis * -box.get_center()
 
 
-## The vibraslap's rattle, for when the scanner is used.
+## The vibraslap's rattle, for when the scanner is used. Picks a sound at random,
+## but never the same one twice in a row.
 func rattle() -> void:
 	_shake = 1.0
+	if _sounds.is_empty():
+		return
+	var choices := range(_sounds.size()).filter(func(i: int) -> bool: return i != _last or _sounds.size() == 1)
+	_last = choices.pick_random()
+	_rattle.stream = _sounds[_last].stream
+	_rattle.volume_db = _sounds[_last].db
 	_rattle.play()
 
 

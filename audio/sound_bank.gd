@@ -76,6 +76,23 @@ func effect(section: String, cue: String) -> int:
 	return _samples[key]
 
 
+## Every sound that fits a name like "scanner*.wav", evened out in loudness, as
+## {"stream", "db"}. quiet is how loud they should be next to the instruments.
+func variations(section: String, cue: String, quiet: float) -> Array[Dictionary]:
+	var found: Array[Dictionary] = []
+	var pattern := str(_map.get_value(section, cue, ""))
+	var files := Array(DirAccess.get_files_at(folder))
+	for file: String in files.filter(func(f: String) -> bool: return f.matchn(pattern)):
+		var wav := _open(file, section) as AudioStreamWAV
+		if wav:
+			var loudness := maxf(NoteMixer.measure(_read_wav(wav, 1.0, LONGEST_SECONDS), mix_rate).x, 0.001)
+			var gain: float = Tuning.value("mix", "loudness") * quiet / loudness * float(_map.get_value(section, "volume", 1.0))
+			found.append({"stream": wav, "db": linear_to_db(maxf(gain, 0.00001))})
+	if found.is_empty():
+		_problem("%s has no working %s sound in sound_map.cfg" % [section, cue])
+	return found
+
+
 func volume(kind: String) -> float:
 	return _volumes[kind]
 

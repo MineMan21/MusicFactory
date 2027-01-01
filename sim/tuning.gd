@@ -33,6 +33,11 @@ static func creatures(count := 2) -> String:
 	return value("names", "creature" if count == 1 else "creatures")
 
 
+## Forgets a file, so changes to it show up while the game runs.
+static func reread(file_name: String) -> void:
+	_files.erase(file_name)
+
+
 static func _file(file_name: String) -> ConfigFile:
 	if not _files.has(file_name):
 		var file := ConfigFile.new()

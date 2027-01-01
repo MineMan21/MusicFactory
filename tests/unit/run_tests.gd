@@ -696,3 +696,28 @@ func test_models_can_be_swapped() -> void:
 	scene.free()
 	for kind in Tuning.building_kinds():
 		check(ModelLibrary.mesh(kind) != null, "%s has a model" % kind)
+
+
+func test_scanner_sounds() -> void:
+	var folder := _sound_folder("[scanner]\nrattle=\"scanner*.wav\"")
+	for file in DirAccess.get_files_at(folder):
+		if file.begins_with("scanner"):
+			DirAccess.remove_absolute(folder + file)
+	var bank := SoundBank.new(NoteMixer.new(), folder)
+	bank.reload(44100)
+	check(bank.variations("scanner", "rattle", 0.25).is_empty() and bank.problems.any(func(p: String) -> bool: return "scanner" in p), "no scanner sounds is explained")
+	for file: String in ["scanner.wav", "scanner1.wav", "scanner2.wav"]:
+		DirAccess.copy_absolute(folder + "a3.wav", folder + file)
+	bank.reload(44100)
+	var held := HeldItem.new()
+	held.setup(bank)
+	check(held._sounds.size() == 3, "every matching file is used")
+	var heard := {}
+	var repeated := false
+	for i in 200:
+		var before := held._last
+		held.rattle()
+		repeated = repeated or held._last == before
+		heard[held._last] = true
+	check(heard.size() == 3 and not repeated, "all of them play, never the same one twice running")
+	held.free()

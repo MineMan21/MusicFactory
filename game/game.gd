@@ -47,6 +47,7 @@ func _ready() -> void:
 	player.position = Tuning.map("player_start")
 	add_child(player)
 	player.camera.add_child(held_item)
+	held_item.setup(music.bank)
 	tool.session = session
 	tool.player = player
 	add_child(tool)
@@ -123,6 +124,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_paste()
 	elif event.is_action_pressed("reload_sounds"):
 		music.bank.reload(engine.mix_rate)
+		Tuning.reread("items")
+		held_item.setup(music.bank)
 		hud.say("Sounds reloaded")
 		_report_sound_problems()
 	elif event.is_action_pressed("help"):
