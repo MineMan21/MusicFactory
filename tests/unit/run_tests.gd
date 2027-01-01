@@ -520,6 +520,10 @@ func _sound_folder(map: String) -> String:
 	return folder
 
 
+func _note(bank: SoundBank, kind: String, midi: int) -> PackedVector2Array:
+	return bank._render(kind, bank._note_files(kind, midi)[0], midi, 0.125)
+
+
 func test_sound_map() -> void:
 	var bank := SoundBank.new(NoteMixer.new())
 	bank.reload(44100)
@@ -527,17 +531,17 @@ func test_sound_map() -> void:
 	var tuned := true
 	for midi: int in [57, 64, 68]:
 		var hz := 440.0 * pow(2.0, (midi - 69) / 12.0)
-		tuned = tuned and absf(_pitch(bank._render("strings_alto", midi, 0.125), 44100, hz) / hz - 1.0) < 0.015
+		tuned = tuned and absf(_pitch(_note(bank, "strings_alto", midi), 44100, hz) / hz - 1.0) < 0.015
 	check(tuned, "soundfont notes are in tune")
 
 	var rate := int(AudioServer.get_mix_rate())
 	bank = SoundBank.new(NoteMixer.new(), _sound_folder("[strings_alto]\nwavs={\"A3\": \"a3.wav\"}\n[strings_bass]\nsoundfont=\"good.sf2\"\npreset=46\nvolume=0.5"))
 	bank.reload(rate)
 	check(not bank.problems.any(func(p: String) -> bool: return "strings" in p), "swapping sounds needs only the map: %s" % [bank.problems])
-	check(absf(_pitch(bank._render("strings_alto", 57, 0.125), rate, 220.0) - 220.0) < 3.0, "a recording plays at its own pitch")
-	check(absf(_pitch(bank._render("strings_alto", 64, 0.125), rate, 329.6) - 329.6) < 5.0, "and is shifted for other notes")
-	var alto := NoteMixer.measure(bank._render("strings_alto", 63, 0.125), rate).x * bank.volume("strings_alto")
-	var bass := NoteMixer.measure(bank._render("strings_bass", 39, 0.125), rate).x * bank.volume("strings_bass")
+	check(absf(_pitch(_note(bank, "strings_alto", 57), rate, 220.0) - 220.0) < 3.0, "a recording plays at its own pitch")
+	check(absf(_pitch(_note(bank, "strings_alto", 64), rate, 329.6) - 329.6) < 5.0, "and is shifted for other notes")
+	var alto: float = NoteMixer.measure(_note(bank, "strings_alto", 63), rate).x * bank.sample("strings_alto", 63, 0.125).gain
+	var bass: float = NoteMixer.measure(_note(bank, "strings_bass", 39), rate).x * bank.sample("strings_bass", 39, 0.125).gain
 	check(absf(alto / bass - 2.0) < 0.01, "loudness is evened out, then volume applies")
 
 	for bad: Array in [
@@ -551,7 +555,7 @@ func test_sound_map() -> void:
 	]:
 		bank = SoundBank.new(NoteMixer.new(), _sound_folder(bad[0]))
 		bank.reload(44100)
-		check(bank.problems.any(func(p: String) -> bool: return bad[1] in p) and bank.sample("strings_alto", 57, 0.125) >= 0, "plays a placeholder and explains: " + bad[1])
+		check(bank.problems.any(func(p: String) -> bool: return bad[1] in p) and bank.sample("strings_alto", 57, 0.125).id >= 0, "plays a placeholder and explains: " + bad[1])
 
 
 func test_inventory() -> void:
@@ -699,13 +703,13 @@ func test_models_can_be_swapped() -> void:
 
 
 func test_scanner_sounds() -> void:
-	var folder := _sound_folder("[scanner]\nrattle=\"scanner*.wav\"")
+	var folder := _sound_folder("[scanner]\nrattle=\"scanner.wav\"")
 	for file in DirAccess.get_files_at(folder):
 		if file.begins_with("scanner"):
 			DirAccess.remove_absolute(folder + file)
 	var bank := SoundBank.new(NoteMixer.new(), folder)
 	bank.reload(44100)
-	check(bank.variations("scanner", "rattle", 0.25).is_empty() and bank.problems.any(func(p: String) -> bool: return "scanner" in p), "no scanner sounds is explained")
+	check(bank.rattles().is_empty() and bank.problems.any(func(p: String) -> bool: return "scanner" in p), "no scanner sounds is explained")
 	for file: String in ["scanner.wav", "scanner1.wav", "scanner2.wav"]:
 		DirAccess.copy_absolute(folder + "a3.wav", folder + file)
 	bank.reload(44100)
@@ -721,3 +725,27 @@ func test_scanner_sounds() -> void:
 		heard[held._last] = true
 	check(heard.size() == 3 and not repeated, "all of them play, never the same one twice running")
 	held.free()
+
+
+func test_any_sound_can_have_versions() -> void:
+	var folder := _sound_folder("[vat]\nsquish=\"boom.wav\"\n[strings_alto]\nwavs={\"A3\": \"low.wav\", \"E4\": \"low2.wav\"}\n[strings_bass]\nsoundfont=\"font.sf2\"\npreset=46")
+	for file: String in ["boom.wav", "Boom1.wav", "boom_2.wav", "boom (3).wav", "boomerang.wav", "low.wav", "low1.wav", "low2.wav"]:
+		DirAccess.copy_absolute(folder + "a3.wav", folder + file)
+	for file: String in ["font.sf2", "font2.sf2"]:
+		DirAccess.copy_absolute(folder + "good.sf2", folder + file)
+	var bank := SoundBank.new(NoteMixer.new(), folder)
+	bank.reload(int(AudioServer.get_mix_rate()))
+	var count := func(pick: Callable) -> int:
+		var ids := {}
+		var last := -1
+		for i in 100:
+			var id: int = pick.call().id
+			if id == last:
+				return -1
+			ids[id] = true
+			last = id
+		return ids.size()
+	check(count.call(func() -> Dictionary: return bank.effect("vat", "squish")) == 4, "numbered files join in, but boomerang.wav doesn't")
+	check(count.call(func() -> Dictionary: return bank.sample("strings_alto", 57, 0.125)) == 2, "recorded notes have versions, except files used for another note")
+	check(count.call(func() -> Dictionary: return bank.sample("strings_bass", 40, 0.125)) == 2, "soundfonts have versions")
+	check(not bank.problems.any(func(p: String) -> bool: return "strings" in p or "squish" in p), "no complaints: %s" % [bank.problems])

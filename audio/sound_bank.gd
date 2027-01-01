@@ -4,12 +4,18 @@ extends RefCounted
 ##
 ## Nothing outside this file knows about sound files. If one is missing or broken,
 ## a placeholder plays instead and [member problems] says why.
+##
+## Any sound can have several versions: squish.wav is joined by squish1.wav,
+## squish2.wav and so on. One is picked at random each time.
 
 const FOLDER := "res://assets/sounds/"
 const LONGEST_SECONDS := 3.0
 const FADE_SECONDS := 0.05
 ## How far to look for the nearest note a soundfont does have, in semitones.
 const NEAREST := 36
+## How loud sounds that aren't notes are, next to the instruments.
+const EFFECT_LOUDNESS := 1.5
+const RATTLE_LOUDNESS := 0.25
 
 var mixer: NoteMixer
 var mix_rate: int
@@ -19,9 +25,14 @@ var problems: Array[String] = []
 var _map := ConfigFile.new()
 ## By file name. Holds a SoundFont or AudioStreamWAV, or null if it's broken.
 var _files := {}
-## "kind/note/length" -> sample id
+## Every file name the map mentions, in lower case.
+var _named := {}
+## "kind/note/length" -> versions, each {"id", "gain"}
 var _samples := {}
-var _volumes := {}
+## "kind/file" -> gain
+var _gains := {}
+## Which version played last, so it isn't picked twice in a row.
+var _last := {}
 
 
 func _init(p_mixer: NoteMixer, p_folder := FOLDER) -> void:
@@ -33,92 +44,150 @@ func _init(p_mixer: NoteMixer, p_folder := FOLDER) -> void:
 func reload(p_mix_rate: int) -> void:
 	mix_rate = p_mix_rate
 	problems.clear()
-	for id: int in _samples.values():
-		mixer.remove_sample(id)
+	for versions: Array in _samples.values():
+		for version: Dictionary in versions:
+			mixer.remove_sample(version.id)
 	_samples.clear()
 	_files.clear()
-	_volumes.clear()
+	_gains.clear()
+	_named.clear()
 	_map = ConfigFile.new()
 	if _map.load(folder + "sound_map.cfg") != OK:
 		_problem("sound_map.cfg is missing or has a typo")
+	for section in _map.get_sections():
+		for key in _map.get_section_keys(section):
+			var value: Variant = _map.get_value(section, key)
+			for file: Variant in (value.values() if value is Dictionary else [value]):
+				_named[str(file).to_lower()] = true
 	for cue: String in Vat.CUES.values():
 		effect("vat", cue)
 	for kind in Tuning.building_kinds():
 		if Tuning.building(kind, "role", "") != "machine":
 			continue
 		var lowest: int = Tuning.building(kind, "lowest_note")
-		_volumes[kind] = _even_out(kind, _render(kind, lowest + 6, 0.125))
 		for note in 12:
 			sample(kind, lowest + note, 0.125)
 
 
-## Sample id for a note held this long.
-func sample(kind: String, midi: int, hold_seconds: float) -> int:
+## A note held this long, as {"id": sample id, "gain"}.
+func sample(kind: String, midi: int, hold_seconds: float) -> Dictionary:
 	var key := "%s/%d/%d" % [kind, midi, roundi(hold_seconds * 1000)]
 	if not _samples.has(key):
-		_samples[key] = mixer.add_sample(_render(kind, midi, hold_seconds))
-	return _samples[key]
+		_samples[key] = []
+		for file in _note_files(kind, midi):
+			var frames := _render(kind, file, midi, hold_seconds)
+			if not frames.is_empty():
+				_samples[key].append({"id": mixer.add_sample(frames), "gain": _note_gain(kind, file)})
+		_use_placeholder_if_empty(key, kind, midi)
+	return _pick(key)
 
 
-## Sample id for a sound that isn't a note, such as vat/squish.
-func effect(section: String, cue: String) -> int:
+## A sound that isn't a note, such as vat/squish.
+func effect(section: String, cue: String) -> Dictionary:
 	var key := "%s/%s" % [section, cue]
 	if not _samples.has(key):
-		var frames := PackedVector2Array()
-		if _map.has_section_key(section, cue):
-			var wav := _open(str(_map.get_value(section, cue)), section) as AudioStreamWAV
-			if wav:
-				frames = _read_wav(wav, 1.0, LONGEST_SECONDS)
-		else:
-			_problem("%s has no %s sound in sound_map.cfg" % [section, cue])
-		_samples[key] = mixer.add_sample(frames if not frames.is_empty() else _placeholder(60))
-		_volumes[section] = float(_map.get_value(section, "volume", 1.0))
-	return _samples[key]
+		_samples[key] = []
+		for version in _effect_versions(section, cue, EFFECT_LOUDNESS):
+			_samples[key].append({"id": mixer.add_sample(version.frames), "gain": version.gain})
+		_use_placeholder_if_empty(key, section, 60)
+	return _pick(key)
 
 
-## Every sound that fits a name like "scanner*.wav", evened out in loudness, as
-## {"stream", "db"}. quiet is how loud they should be next to the instruments.
-func variations(section: String, cue: String, quiet: float) -> Array[Dictionary]:
+## The scanner's sounds, which don't go through the mixer: {"stream", "db"}.
+func rattles() -> Array[Dictionary]:
 	var found: Array[Dictionary] = []
-	var pattern := str(_map.get_value(section, cue, ""))
-	var files := Array(DirAccess.get_files_at(folder))
-	for file: String in files.filter(func(f: String) -> bool: return f.matchn(pattern)):
-		var wav := _open(file, section) as AudioStreamWAV
-		if wav:
-			var loudness := maxf(NoteMixer.measure(_read_wav(wav, 1.0, LONGEST_SECONDS), mix_rate).x, 0.001)
-			var gain: float = Tuning.value("mix", "loudness") * quiet / loudness * float(_map.get_value(section, "volume", 1.0))
-			found.append({"stream": wav, "db": linear_to_db(maxf(gain, 0.00001))})
-	if found.is_empty():
-		_problem("%s has no working %s sound in sound_map.cfg" % [section, cue])
+	for version in _effect_versions("scanner", "rattle", RATTLE_LOUDNESS):
+		found.append({"stream": version.wav, "db": linear_to_db(maxf(version.gain, 0.00001))})
 	return found
 
 
-func volume(kind: String) -> float:
-	return _volumes[kind]
+## Random, but never the same twice running.
+static func pick_other(count: int, last: int) -> int:
+	if count < 2:
+		return 0
+	return randi() % count if last < 0 else (last + 1 + randi() % (count - 1)) % count
 
 
-## Brings every machine to the same loudness, then applies the map's volume.
+func _pick(key: String) -> Dictionary:
+	var versions: Array = _samples[key]
+	_last[key] = pick_other(versions.size(), _last.get(key, -1) if _last.get(key, -1) < versions.size() else -1)
+	return versions[_last[key]]
+
+
+func _use_placeholder_if_empty(key: String, section: String, midi: int) -> void:
+	if _samples[key].is_empty():
+		var frames := _placeholder(midi)
+		_samples[key].append({"id": mixer.add_sample(frames), "gain": _even_out(section, frames)})
+
+
+func _effect_versions(section: String, cue: String, loudness: float) -> Array[Dictionary]:
+	var found: Array[Dictionary] = []
+	if not _map.has_section_key(section, cue):
+		_problem("%s has no %s sound in sound_map.cfg" % [section, cue])
+		return found
+	loudness *= float(_map.get_value(section, cue + "_volume", 1.0))
+	for file in _versions_of(str(_map.get_value(section, cue))):
+		var wav := _open(file, section) as AudioStreamWAV
+		var frames := _read_wav(wav, 1.0, LONGEST_SECONDS) if wav else PackedVector2Array()
+		if not frames.is_empty():
+			found.append({"wav": wav, "frames": frames, "gain": _even_out(section, frames) * loudness})
+	return found
+
+
+## The files for one name in the map. "pluck.wav" also finds pluck1.wav, pluck2.wav
+## and so on, unless the map uses those for something else. * matches anything.
+func _versions_of(file_name: String) -> Array[String]:
+	var wanted := file_name.to_lower()
+	var numbered := RegEx.create_from_string("^[ _-]?\\(?\\d+\\)?$")
+	var found: Array[String] = []
+	for file in DirAccess.get_files_at(folder):
+		var lower := file.to_lower()
+		var fits := lower == wanted
+		if "*" in wanted:
+			fits = lower.match(wanted)
+		elif not fits and lower.get_extension() == wanted.get_extension() and lower.begins_with(wanted.get_basename()) and not _named.has(lower):
+			fits = numbered.search(lower.get_basename().trim_prefix(wanted.get_basename())) != null
+		if fits:
+			found.append(file)
+	if found.is_empty():
+		found.append(file_name)
+	return found
+
+
+func _note_gain(kind: String, file: String) -> float:
+	var key := "%s/%s" % [kind, file]
+	if not _gains.has(key):
+		_gains[key] = _even_out(kind, _render(kind, file, int(Tuning.building(kind, "lowest_note")) + 6, 0.125))
+	return _gains[key]
+
+
+## Brings every sound to the same loudness, then applies the map's volume.
 func _even_out(kind: String, frames: PackedVector2Array) -> float:
 	var measured := NoteMixer.measure(frames, mix_rate)
 	return Tuning.value("mix", "loudness") / maxf(measured.x, 0.0001) * float(_map.get_value(kind, "volume", 1.0))
 
 
-func _render(kind: String, midi: int, hold: float) -> PackedVector2Array:
-	var frames := PackedVector2Array()
+## Versions of the sound for this note. Empty if the map has nothing usable.
+func _note_files(kind: String, midi: int) -> Array[String]:
 	if _map.has_section_key(kind, "wavs"):
-		frames = _render_wav(kind, midi, hold)
-	elif _map.has_section_key(kind, "soundfont"):
-		frames = _render_soundfont(kind, midi, hold)
-	else:
-		_problem("%s has no sound in sound_map.cfg" % kind)
-	return frames if not frames.is_empty() else _placeholder(midi)
+		var nearest := _nearest_recording(kind, midi)
+		return _versions_of(str(_map.get_value(kind, "wavs")[nearest])) if nearest else [] as Array[String]
+	if _map.has_section_key(kind, "soundfont"):
+		return _versions_of(str(_map.get_value(kind, "soundfont")))
+	_problem("%s has no sound in sound_map.cfg" % kind)
+	return []
 
 
-func _render_soundfont(kind: String, midi: int, hold: float) -> PackedVector2Array:
-	var file := str(_map.get_value(kind, "soundfont"))
-	var font := _open(file, kind) as SoundFont
-	if not font:
-		return PackedVector2Array()
+func _render(kind: String, file: String, midi: int, hold: float) -> PackedVector2Array:
+	var sound := _open(file, kind)
+	if sound is SoundFont:
+		return _render_soundfont(sound, kind, file, midi, hold)
+	if sound is AudioStreamWAV:
+		return _read_wav(sound, pow(2.0, (midi - _recorded_note(kind, file, midi)) / 12.0), hold)
+	return PackedVector2Array()
+
+
+func _render_soundfont(font: SoundFont, kind: String, file: String, midi: int, hold: float) -> PackedVector2Array:
 	var bank := int(_map.get_value(kind, "bank", 0))
 	var preset := int(_map.get_value(kind, "preset", 0))
 	if not font.get_presets().any(func(p: Dictionary) -> bool: return p.bank == bank and p.preset == preset):
@@ -137,25 +206,31 @@ func _render_soundfont(kind: String, midi: int, hold: float) -> PackedVector2Arr
 	return PackedVector2Array()
 
 
-func _render_wav(kind: String, midi: int, hold: float) -> PackedVector2Array:
+## The note name in the map's wavs that's closest to this note, or "".
+func _nearest_recording(kind: String, midi: int) -> String:
 	var wavs: Variant = _map.get_value(kind, "wavs")
-	var nearest := -1
-	var file := ""
+	var nearest := ""
 	if wavs is Dictionary:
 		for note_name: Variant in wavs:
 			var note := NoteNames.parse(str(note_name))
-			if note < 0:
+			if note < 0 or note_name is not String:
 				_problem("%s: \"%s\" isn't a note name like A3 or C#4" % [kind, note_name])
-			elif nearest < 0 or absi(note - midi) < absi(nearest - midi):
-				nearest = note
-				file = str(wavs[note_name])
-	if nearest < 0:
+			elif nearest == "" or absi(note - midi) < absi(NoteNames.parse(nearest) - midi):
+				nearest = note_name
+	if nearest == "":
 		_problem("%s has no usable wavs in sound_map.cfg" % kind)
-		return PackedVector2Array()
-	var wav := _open(file, kind) as AudioStreamWAV
-	if not wav:
-		return PackedVector2Array()
-	return _read_wav(wav, pow(2.0, (midi - nearest) / 12.0), hold)
+	return nearest
+
+
+## Which note a recording was made at. One file can stand for several notes.
+func _recorded_note(kind: String, file: String, midi: int) -> int:
+	var best := -1
+	var wavs: Dictionary = _map.get_value(kind, "wavs")
+	for note_name: Variant in wavs:
+		var note := NoteNames.parse(str(note_name))
+		if note >= 0 and file in _versions_of(str(wavs[note_name])) and (best < 0 or absi(note - midi) < absi(best - midi)):
+			best = note
+	return best if best >= 0 else midi
 
 
 func _read_wav(wav: AudioStreamWAV, ratio: float, hold: float) -> PackedVector2Array:

@@ -41,6 +41,9 @@ keys are listed on screen (**F1** hides them).
 Put a `.sf2` or `.wav` file in `assets/sounds/`, edit one line of
 `assets/sounds/sound_map.cfg`, and press **P** in the game. The file explains itself.
 
+To give any sound some variety, add numbered files next to it, such as `vat_squish1.wav`
+and `vat_squish2.wav`. The game picks one at random each time.
+
 ### Audio timing test
 
 Open `tests/timing/timing_test.tscn` and press **F6**. It takes about a minute, makes a

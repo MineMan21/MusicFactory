@@ -41,8 +41,8 @@ func listen_from(ears: Transform3D) -> void:
 
 ## Plays a note straight away, off the beat, so an edit can be heard.
 func preview(machine: Machine, note: int) -> void:
-	var gain := bank.volume(machine.kind) * 0.7
-	engine.mixer.schedule(bank.sample(machine.kind, machine.midi_note(note), world.clock.seconds_per_step()), engine.frames_mixed() + 1024, gain, gain, _slots.get(machine.id, -1))
+	var sound := bank.sample(machine.kind, machine.midi_note(note), world.clock.seconds_per_step())
+	engine.mixer.schedule(sound.id, engine.frames_mixed() + 1024, sound.gain * 0.7, sound.gain * 0.7, _slots.get(machine.id, -1))
 
 
 func _place(id: int, ears: Transform3D) -> void:
@@ -67,10 +67,9 @@ func _play_cue(vat: Vat, step: int, cue: String) -> void:
 	_schedule(vat, step, bank.effect(vat.kind, cue))
 
 
-func _schedule(building: Building, step: int, sample: int) -> void:
+func _schedule(building: Building, step: int, sound: Dictionary) -> void:
 	var frame := world.clock.frame_at_step(step)
 	if frame < engine.frames_mixed():
 		dropped += 1
 		return
-	var gain := bank.volume(building.kind)
-	engine.mixer.schedule(sample, frame, gain, gain, _slots.get(building.id, -1))
+	engine.mixer.schedule(sound.id, frame, sound.gain, sound.gain, _slots.get(building.id, -1))

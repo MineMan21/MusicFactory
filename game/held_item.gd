@@ -9,7 +9,7 @@ var _held := ""
 var _raise := 0.0
 var _shake := 0.0
 var _rattle := AudioStreamPlayer.new()
-## The scanner's sounds, from SoundBank.variations().
+## The scanner's sounds, from SoundBank.rattles().
 var _sounds: Array[Dictionary] = []
 var _last := -1
 
@@ -22,7 +22,7 @@ func _init() -> void:
 
 ## Call again after changing sounds or data/items.cfg.
 func setup(bank: SoundBank) -> void:
-	_sounds = bank.variations("scanner", "rattle", 0.25)
+	_sounds = bank.rattles()
 	_last = -1
 	for item: String in _models:
 		_fit_hand(_models[item], item)
@@ -58,8 +58,7 @@ func rattle() -> void:
 	_shake = 1.0
 	if _sounds.is_empty():
 		return
-	var choices := range(_sounds.size()).filter(func(i: int) -> bool: return i != _last or _sounds.size() == 1)
-	_last = choices.pick_random()
+	_last = SoundBank.pick_other(_sounds.size(), _last)
 	_rattle.stream = _sounds[_last].stream
 	_rattle.volume_db = _sounds[_last].db
 	_rattle.play()
