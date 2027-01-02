@@ -1,6 +1,7 @@
 """Draws assets/sky/templates/printable_sky_templates.pdf: letter pages to draw on by
-hand and scan. Pages: sky, clouds, overhead, sun. No words, only a faint grid and a
-black outline. The outline sits just outside the drawing, so cropping inside it gives
+hand and scan. Pages: sky, clouds, overhead, sun. No words, only a thin grid, a
+dotted horizon and a thick outline. Everything is pure black, because some printers
+leave out light greys. The outline sits just outside the drawing, so cropping inside it gives
 the whole picture.
 
 Run: python3 tools/draw_printable_sky_templates.py
@@ -10,8 +11,7 @@ from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / "assets/sky/templates/printable_sky_templates.pdf"
 INCH = 72
-GRID, MIDDLE, BLACK = 0.84, 0.70, 0.0  # How light each grey is. 1 is white.
-THIN, THICK = 0.5, 2.5
+THIN, DOT, THICK = 0.5, 2.4, 3.0
 TOP_REACH = 40  # Matches game/sky.gdshader
 
 
@@ -27,34 +27,34 @@ def circle(x, y, r):
             f"{x + k:.3f} {y - r:.3f} {x + r:.3f} {y - k:.3f} {x + r:.3f} {y:.3f} c S")
 
 
-def pen(grey, width):
-    return f"{grey} G {width} w"
+def pen(width):
+    return f"0 G {width} w"
 
 
 def panorama():
-    """Twice as wide as tall, with a line every 15 degrees. The darker one is the horizon."""
+    """Twice as wide as tall, with a line every 15 degrees. The dotted one is the horizon."""
     page = (11 * INCH, 8.5 * INCH)
     w, h = 10 * INCH, 5 * INCH
     x, y = (page[0] - w) / 2, (page[1] - h) / 2
-    ops = [pen(GRID, THIN)]
+    ops = [pen(THIN)]
     ops += [line(x + w * i / 24, y, x + w * i / 24, y + h) for i in range(1, 24)]
     ops += [line(x, y + h * i / 12, x + w, y + h * i / 12) for i in range(1, 12) if i != 6]
-    ops += [pen(MIDDLE, THIN * 2), line(x, y + h / 2, x + w, y + h / 2)]
-    ops += [pen(BLACK, THICK), f"{x - THICK / 2} {y - THICK / 2} {w + THICK} {h + THICK} re S"]
+    ops += [pen(DOT), "1 J [0 6] 0 d", line(x + 3, y + h / 2, x + w, y + h / 2), "0 J [] 0 d"]
+    ops += [pen(THICK), f"{x - THICK / 2} {y - THICK / 2} {w + THICK} {h + THICK} re S"]
     return page, ops
 
 
 def disc(rings):
     page = (8.5 * INCH, 11 * INCH)
     x, y, r = page[0] / 2, page[1] / 2, 3.75 * INCH
-    ops = [pen(GRID, THIN)]
+    ops = [pen(THIN)]
     ops += [circle(x, y, r * ring) for ring in rings]
     for i in range(24):
         a = i * math.tau / 24
         # Only every sixth line goes all the way in, so the middle stays clear.
         start = 0 if i % 6 == 0 else r * rings[0]
         ops.append(line(x + math.cos(a) * start, y + math.sin(a) * start, x + math.cos(a) * r, y + math.sin(a) * r))
-    ops += [pen(BLACK, THICK), circle(x, y, r + THICK / 2)]
+    ops += [pen(THICK), circle(x, y, r + THICK / 2)]
     return page, ops
 
 
