@@ -25,6 +25,10 @@ static func item_name(id: String) -> String:
 	return item(id, "name").format({"creatures": creatures()})
 
 
+static func sky(section: String, key: String) -> Variant:
+	return _file("sky").get_value(section, key)
+
+
 static func map(key: String) -> Variant:
 	return _file("map").get_value("map", key)
 
@@ -33,9 +37,14 @@ static func creatures(count := 2) -> String:
 	return value("names", "creature" if count == 1 else "creatures")
 
 
-## Forgets a file, so changes to it show up while the game runs.
-static func reread(file_name: String) -> void:
-	_files.erase(file_name)
+## Reads a file again, so changes to it show up while the game runs. If it has a typo,
+## the old numbers stay and this returns false.
+static func reread(file_name: String, folder := "res://data/") -> bool:
+	var file := ConfigFile.new()
+	if file.load(folder + file_name + ".cfg") != OK:
+		return false
+	_files[file_name] = file
+	return true
 
 
 static func _file(file_name: String) -> ConfigFile:

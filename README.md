@@ -72,6 +72,20 @@ godot --path . res://tests/play/play_test.tscn
 In the same folder, `music_test.tscn` builds a small factory and plays a tune, and
 `vat_test.tscn` fills the vat.
 
+## Changing the sky
+
+Put any of these in `assets/sky/`. Each one is optional, and the templates show what goes where.
+
+| File | Shape | What it is |
+|---|---|---|
+| `sky.png` | Twice as wide as tall | Everything around you, with the left and right edges meeting |
+| `sky_top.png` | Square | The sky straight overhead, which is hard to paint in `sky.png` |
+| `sun.png` | Square, see-through background | The sun |
+| `clouds.png` | Twice as wide as tall, see-through background | Clouds that drift |
+
+The sun's place, colours, brightness and cloud speed are in `data/sky.cfg`. Press **P** in
+the game to see changes.
+
 ## Where things are
 
 | Folder | What's in it |
@@ -83,6 +97,7 @@ In the same folder, `music_test.tscn` builds a small factory and plays a tune, a
 | `audio/` | Schedules notes and plays them |
 | `native/`, `bin/` | The C++ add-on: its source, and the built files for Linux and Windows |
 | `assets/textures/` | One `albedo.png` per model. Replace it to change the look |
+| `assets/sky/` | Your sky, sun and clouds, with templates to paint on |
 | `tools/models/` | Makes the placeholder models with Blender |
 | `assets/sounds/` | The placeholder soundfont and its licence |
 | `tests/` | Automated tests and the timing test |

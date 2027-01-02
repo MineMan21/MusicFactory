@@ -13,6 +13,7 @@ var player := Player.new()
 var music := MusicPlayer.new()
 var tool := BuildTool.new()
 var hud := Hud.new()
+var sky := SkyView.new()
 var slot := 0
 
 var _ground := ShaderMaterial.new()
@@ -124,9 +125,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		_paste()
 	elif event.is_action_pressed("reload_sounds"):
 		music.bank.reload(engine.mix_rate)
-		Tuning.reread("items")
+		var broken := ["items", "sky"].filter(func(file: String) -> bool: return not Tuning.reread(file))
 		held_item.setup(music.bank)
-		hud.say("Sounds reloaded")
+		sky.reload()
+		if broken:
+			hud.say("There's a typo in data/%s.cfg, so it wasn't reloaded" % broken[0], 8.0)
+		else:
+			hud.say("Sounds and sky reloaded")
 		_report_sound_problems()
 	elif event.is_action_pressed("help"):
 		hud.toggle_help()
@@ -267,28 +272,7 @@ func _on_show_moment(_vat: Vat, moment: String, count: int) -> void:
 
 
 func _make_scenery() -> void:
-	var sky_look := ProceduralSkyMaterial.new()
-	sky_look.sky_top_color = Color(0.62, 0.78, 0.97)
-	sky_look.sky_horizon_color = Color(1.0, 0.88, 0.86)
-	sky_look.ground_horizon_color = Color(1.0, 0.88, 0.86)
-	sky_look.ground_bottom_color = Color(0.85, 0.9, 0.8)
-	sky_look.sun_angle_max = 0.0
-	var environment := WorldEnvironment.new()
-	environment.environment = Environment.new()
-	environment.environment.background_mode = Environment.BG_SKY
-	environment.environment.sky = Sky.new()
-	environment.environment.sky.sky_material = sky_look
-	environment.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.environment.ambient_light_color = Color(1.0, 0.97, 0.98)
-	environment.environment.ambient_light_energy = 0.8
-	add_child(environment)
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-55, 35, 0)
-	sun.light_energy = 0.6
-	sun.shadow_enabled = true
-	sun.shadow_opacity = 0.7
-	sun.directional_shadow_max_distance = 60.0
-	add_child(sun)
+	add_child(sky)
 
 	_ground.shader = preload("res://game/ground.gdshader")
 	_ground.set_shader_parameter("grid_size", Tuning.value("world", "grid"))

@@ -21,7 +21,7 @@ R  turn      Ctrl  snap to grid      X  remove
 Right click  cancel a pipe
 Esc  free the mouse      F1  hide this      F3  stats
 Testing:  K  refill nests      L  empty nests
-O  nearly fill the vat      P  reload sounds"""
+O  nearly fill the vat      P  reload sounds and sky"""
 
 
 static func setup() -> void:

@@ -789,3 +789,22 @@ func test_light_murmur_models() -> void:
 	var simplest := MurmurModels.simplest(model, null)
 	check(faces.call(simplest) == 320, "the simplest model has 320 triangles")
 	check(simplest.get_aabb().size.distance_to(Vector3.ONE * 0.4) < 0.03, "and is the same size")
+
+
+func test_painted_sky() -> void:
+	var folder := "user://sky_test/"
+	DirAccess.make_dir_recursive_absolute(folder)
+	for file in DirAccess.get_files_at(folder):
+		DirAccess.remove_absolute(folder + file)
+	FileAccess.open(folder + "sky.cfg", FileAccess.WRITE).store_string("[sun]\nsize=Color(1")
+	check(not Tuning.reread("sky", folder) and Tuning.sky("sun", "height") != null, "a typo keeps the old settings")
+	var sky := SkyView.new()
+	sky.reload(folder)
+	check(not sky.look.get_shader_parameter("painted"), "no pictures, so the plain sky shows")
+	Image.create(8, 4, false, Image.FORMAT_RGBA8).save_png(folder + "sky.png")
+	sky.reload(folder)
+	check(sky.look.get_shader_parameter("painted") and sky.look.get_shader_parameter("sun") == null, "each picture is optional")
+	check(SkyView.direction(0, 0).is_equal_approx(Vector3.FORWARD) and SkyView.direction(90, 0).is_equal_approx(Vector3.RIGHT), "side turns to the right")
+	check(SkyView.direction(30, 90).is_equal_approx(Vector3.UP), "height 90 is straight up")
+	check(sky.sun.basis.z.is_equal_approx(SkyView.direction(Tuning.sky("sun", "side"), Tuning.sky("sun", "height"))), "light comes from where the sun is drawn")
+	sky.free()
